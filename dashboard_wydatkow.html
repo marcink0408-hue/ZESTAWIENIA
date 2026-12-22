@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dashboard Wydatków (Krok 2)</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="rules.js"></script>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #0f172a; color: #f1f5f9; margin: 0; padding: 20px; }
+    .wrap { max-width: 1380px; margin: 0 auto; }
+    .grid { display: grid; gap: 14px; }
+    .kpis { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); margin-bottom: 16px; }
+    .charts { grid-template-columns: repeat(auto-fit, minmax(430px, 1fr)); margin-bottom: 16px; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 16px; }
+    .label { font-size: 12px; color: #94a3b8; text-transform: uppercase; }
+    .val { font-size: 22px; font-weight: 700; margin-top: 6px; }
+    .controls { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 16px; }
+    select, label.btn { background: #334155; color: #f1f5f9; border: 1px solid #475569; border-radius: 8px; padding: 9px 12px; font-weight: 600; cursor: pointer; }
+    label.btn { background: #38bdf8; color: #0f172a; border: 0; }
+    input[type="file"] { display: none; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { border-bottom: 1px solid #334155; padding: 8px 10px; text-align: left; }
+    .num { text-align: right; white-space: nowrap; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <h2>Dashboard Wydatków</h2>
+
+  <div class="controls">
+    <label class="btn" for="csv">Wgraj CSV</label>
+    <input type="file" id="csv" accept=".csv,.txt" />
+    <select id="catFilter" onchange="renderAll()"><option value="ALL">Wszystkie kategorie</option></select>
+    <select id="contractorFilter" onchange="renderAll()"><option value="ALL">Wszyscy kontrahenci</option></select>
+    <span id="status" style="color:#94a3b8;font-size:13px;"></span>
+  </div>
+
+  <div class="grid kpis" id="kpis"></div>
+
+  <div class="grid charts">
+    <div class="card"><canvas id="smartSaverChart"></canvas></div>
+    <div class="card"><canvas id="compareChart"></canvas></div>
+    <div class="card"><canvas id="categoryChart"></canvas></div>
+    <div class="card"><canvas id="contractorChart"></canvas></div>
+  </div>
+
+  <div class="card">
+    <h3 style="margin-top:0;">Kontrahenci nieujęci w regułach (do dopisania do rules.js)</h3>
+    <div style="max-height:300px;overflow:auto;">
+      <table>
+        <thead><tr><th>Kontrahent</th><th class="num">Operacji</th><th class="num">Suma</th></tr></thead>
+        <tbody id="unmappedBody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+const EXCLUDED_FROM_SPEND = new Set([
+  'Smart Saver', 'Transfer własny', 'Transfer rodzinny',
+  'Transfer bankowy', 'Spłata karty', 'Ignoruj'
+]);
+
+let rows = [];
+let charts = {};
+
+document.getElementById('csv').addEventListener('change', e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const r = new FileReader();
+  r.onload = ev => {
+    const buf = ev.target.result;
+    let text = new TextDecoder('utf-8').decode(buf);
+    if (text.includes('\uFFFD')) text = new TextDecoder('windows-1250').decode(buf);
+    parseCsv(text, f.name);
+  };
+  r.readAsArrayBuffer(f);
+});
+
+function splitCsvLine(line, sep) {
+  const res = []; let cur = ''; let q = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (c === '"') { if (q && line[i+1] === '"') { cur += '"'; i++; } else q = !q; }
+    else if (c === sep && !q) { res.push(cur.trim()); cur = ''; }
+    else cur += c;
+  }
+  res.push(cur.trim());
+  return res;
+}
+
+function parseAmount(s) {
+  if (!s) return null;
+  const v = parseFloat(s.replace(/\s+/g, '').replace(/PLN|EUR|USD/gi, '').replace(',', '.'));
+  return Number.isFinite(v) ? v : null;
+}
+
+function toMonth(dateStr) {
+  const m = (dateStr || '').match(/(\d{2})[./-](\d{2})[./-](\d{4})/);
+  return m ? `${m[3]}-${m[2]}` : 'BRAK';
+}
+
+function normKey(rawC, title) {
+  if ((title || '').toLowerCase().includes('smart saver')) return 'SMART SAVER';
+  return (rawC || 'BRAK KONTRAHENTA')
+    .replace(/\s+/g, ' ')
+    .replace(/\b\d{2}-\d{3}\b/g, '')
+    .trim()
+    .toUpperCase();
+}
+
+function classifyRow(key, title, amt) {
+  const perm = (typeof PERMANENT_RULES !== 'undefined') ? PERMANENT_RULES[key] : null;
+  if (perm) return { category: perm, mapped: true };
+
+  const hay = `${key} ${title || ''}`.toUpperCase();
+  if (typeof PATTERN_RULES !== 'undefined') {
+    for (const rule of PATTERN_RULES) {
+      if (rule.patterns.some(p => hay.includes(p.toUpperCase()))) {
+        return { category: rule.cat, mapped: true };
+      }
+    }
+  }
+  return { category: amt > 0 ? 'Wpływy inne' : 'Inne', mapped: false };
+}
+
+function parseCsv(text, name) {
+  const lines = text.split(/\r?\n/).filter(l => l.trim());
+  const hIdx = Math.max(0, lines.findIndex(l => l.toLowerCase().includes('data transakcji') && l.toLowerCase().includes('kwota')));
+  const sep = lines[hIdx].split(';').length >= lines[hIdx].split(',').length ? ';' : ',';
+  const headers = splitCsvLine(lines[hIdx], sep).map(h => h.replace(/^"|"$/g, '').toLowerCase());
+  const iD = headers.findIndex(h => h.includes('data transakcji'));
+  const iC = headers.findIndex(h => h.includes('kontrahent'));
+  const iT = headers.findIndex(h => h.includes('tytuł'));
+  const iA = headers.findIndex(h => h.includes('kwota'));
+
+  rows = [];
+  for (let i = hIdx + 1; i < lines.length; i++) {
+    const cols = splitCsvLine(lines[i], sep);
+    const amt = iA >= 0 ? parseAmount(cols[iA]) : null;
+    if (amt === null) continue;
+    const title = iT >= 0 ? cols[iT] : '';
+    const key = normKey(iC >= 0 ? cols[iC] : '', title);
+    const { category, mapped } = classifyRow(key, title, amt);
+    rows.push({ month: toMonth(cols[iD]), contractor: key, amount: amt, category, mapped });
+  }
+
+  populateFilters();
+  document.getElementById('status').textContent = `${name}: ${rows.length} operacji`;
+  renderAll();
+}
+
+function populateFilters() {
+  const cats = [...new Set(rows.map(r => r.category))].sort();
+  const cons = [...new Set(rows.map(r => r.contractor))].sort();
+  document.getElementById('catFilter').innerHTML = '<option value="ALL">Wszystkie kategorie</option>' + cats.map(c => `<option>${c}</option>`).join('');
+  document.getElementById('contractorFilter').innerHTML = '<option value="ALL">Wszyscy kontrahenci</option>' + cons.map(c => `<option>${c}</option>`).join('');
+}
+
+function renderAll() {
+  const catF = document.getElementById('catFilter').value;
+  const conF = document.getElementById('contractorFilter').value;
+
+  const payroll = rows.filter(r => r.category === 'Wypłata').reduce((s, r) => s + r.amount, 0);
+  const incomeAll = rows.filter(r => r.amount > 0 && !EXCLUDED_FROM_SPEND.has(r.category)).reduce((s, r) => s + r.amount, 0);
+  const spendReal = rows.filter(r => r.amount < 0 && !EXCLUDED_FROM_SPEND.has(r.category)).reduce((s, r) => s + Math.abs(r.amount), 0);
+  const smartSaverOut = rows.filter(r => r.category === 'Smart Saver' && r.amount < 0).reduce((s, r) => s + Math.abs(r.amount), 0);
+  const familyTransfers = rows.filter(r => r.category === 'Transfer rodzinny').reduce((s, r) => s + r.amount, 0);
+
+  document.getElementById('kpis').innerHTML = `
+    <div class="card"><div class="label">Wypłata (NOVIA)</div><div class="val">${payroll.toFixed(2)} zł</div></div>
+    <div class="card"><div class="label">Wpływy (bez transferów)</div><div class="val">${incomeAll.toFixed(2)} zł</div></div>
+    <div class="card"><div class="label">Realne wydatki</div><div class="val">${spendReal.toFixed(2)} zł</div></div>
+    <div class="card"><div class="label">Smart Saver (odłożone)</div><div class="val">${smartSaverOut.toFixed(2)} zł</div></div>
+    <div class="card"><div class="label">Transfery rodzinne (bilans)</div><div class="val">${familyTransfers.toFixed(2)} zł</div></div>
+  `;
+
+  const months = [...new Set(rows.map(r => r.month))].filter(m => m !== 'BRAK').sort();
+  const ssByM = months.map(m => rows.filter(r => r.month === m && r.category === 'Smart Saver' && r.amount < 0).reduce((s, r) => s + Math.abs(r.amount), 0));
+  const incByM = months.map(m => rows.filter(r => r.month === m && r.amount > 0 && !EXCLUDED_FROM_SPEND.has(r.category)).reduce((s, r) => s + r.amount, 0));
+  const expByM = months.map(m => rows.filter(r => r.month === m && r.amount < 0 && !EXCLUDED_FROM_SPEND.has(r.category)).reduce((s, r) => s + Math.abs(r.amount), 0));
+
+  drawChart('smartSaverChart', 'line', months, [{ label: 'Smart Saver (miesięcznie)', data: ssByM, borderColor: '#38bdf8' }]);
+  drawChart('compareChart', 'bar', months, [
+    { label: 'Wpływy', data: incByM, backgroundColor: '#4ade80' },
+    { label: 'Realne wydatki', data: expByM, backgroundColor: '#f87171' }
+  ]);
+
+  const filtered = rows.filter(r => (catF === 'ALL' || r.category === catF) && (conF === 'ALL' || r.contractor === conF));
+  const catMap = {};
+  filtered.filter(r => r.amount < 0 && !EXCLUDED_FROM_SPEND.has(r.category)).forEach(r => {
+    catMap[r.category] = (catMap[r.category] || 0) + Math.abs(r.amount);
+  });
+  const catKeys = Object.keys(catMap).sort((a, b) => catMap[b] - catMap[a]);
+  drawChart('categoryChart', 'bar', catKeys, [{ label: 'Wydatki wg kategorii', data: catKeys.map(k => catMap[k]), backgroundColor: '#facc15' }]);
+
+  const conByM = months.map(m => filtered.filter(r => r.month === m).reduce((s, r) => s + r.amount, 0));
+  drawChart('contractorChart', 'bar', months, [{ label: `Wybrany filtr (${conF} / ${catF})`, data: conByM, backgroundColor: '#a78bfa' }]);
+
+  const unmap = {};
+  rows.filter(r => !r.mapped).forEach(r => {
+    if (!unmap[r.contractor]) unmap[r.contractor] = { count: 0, sum: 0 };
+    unmap[r.contractor].count++;
+    unmap[r.contractor].sum += r.amount;
+  });
+  document.getElementById('unmappedBody').innerHTML = Object.entries(unmap)
+    .sort((a, b) => Math.abs(b[1].sum) - Math.abs(a[1].sum))
+    .map(([k, v]) => `<tr><td>${k}</td><td class="num">${v.count}</td><td class="num">${v.sum.toFixed(2)}</td></tr>`).join('');
+}
+
+function drawChart(id, type, labels, datasets) {
+  if (charts[id]) charts[id].destroy();
+  charts[id] = new Chart(document.getElementById(id), {
+    type,
+    data: { labels, datasets },
+    options: { responsive: true, plugins: { legend: { labels: { color: '#e2e8f0' } } }, scales: { x: { ticks: { color: '#94a3b8' } }, y: { ticks: { color: '#94a3b8' } } } }
+  });
+}
+</script>
+</body>
+</html>
