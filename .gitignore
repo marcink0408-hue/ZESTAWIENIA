@@ -1,0 +1,6 @@
+*.csv
+*.txt
+inspect*.ps1
+match_*.txt
+stats_*.txt
+archive/
