@@ -1,11 +1,12 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="pl">
 <head>
   <meta charset="UTF-8" />
+  <link rel="icon" href="data:," />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Zestawienia â€” Dashboard WydatkĂłw</title>
+  <title>Zestawienia — Dashboard Wydatków</title>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-  <script src="rules.js" onerror="window.__rulesLoadError=true; document.getElementById('rulesLoadStatus')?.classList.add('bad'); document.getElementById('rulesLoadStatus')?.classList.remove('hidden'); document.getElementById('rulesLoadStatus')?.textContent='BĹÄ„D Ĺ‚adowania rules.js â€” reguĹ‚y mogÄ… nie dziaĹ‚aÄ‡'"></script>
+  <script src="rules.js" onerror="window.__rulesLoadError=true; document.getElementById('rulesLoadStatus')?.classList.add('bad'); document.getElementById('rulesLoadStatus')?.classList.remove('hidden'); document.getElementById('rulesLoadStatus')?.textContent='BŁĄD ładowania rules.js — reguły mogą nie działać'"></script>
   <script>
   if (typeof window.PATTERN_RULES === 'undefined') { window.PATTERN_RULES = []; window.PERMANENT_RULES = {}; window.__rulesLoadError = true; }
   </script>
@@ -87,17 +88,17 @@
 </head>
 <body>
 <header>
-  <h1>đź“Š Zestawienia</h1>
-  <span class="app-sub">Â· Dashboard wydatkĂłw Â· Audyt i nieprzypisani Â· Ekstraktor rules.js</span>
-  <div id="rulesLoadStatus" class="hidden">BĹÄ„D Ĺ‚adowania rules.js â€” reguĹ‚y mogÄ… nie dziaĹ‚aÄ‡ poprawnie</div>
+  <h1>💰 Zestawienia</h1>
+  <span class="app-sub">· Dashboard wydatków · Audyt i nieprzypisani · Ekstraktor rules.js</span>
+  <div id="rulesLoadStatus" class="hidden">BŁĄD ładowania rules.js — reguły mogą nie działać poprawnie</div>
 </header>
-<p class="sub">Wszystkie obliczenia dziaĹ‚ajÄ… lokalnie w przeglÄ…darce. Wgraj eksporty CSV z ING (np. <code>ING_DO_KONCA_2024.csv</code>, <code>ING_OD_2025.csv</code>) â€” jeden plik lub wiele naraz. Pliki sÄ… scalane, a duplikaty usuwane po sygnaturze transakcji.</p>
+<p class="sub">Wszystkie obliczenia działają lokalnie w przeglądarce. Wgraj eksporty CSV z ING (np. <code>ING_DO_KONCA_2024.csv</code>, <code>ING_OD_2025.csv</code>) — jeden plik lub wiele naraz. Pliki są scalane, a duplikaty usuwane po sygnaturze transakcji.</p>
 <div id="diagnosticBox" class="diagnostic bad"></div>
 <div class="upload-box" id="dropZone">
   <div style="display:flex;flex-direction:column;align-items:center;gap:8px;">
     <label for="csvFiles" class="btn">Wybierz plik(i) CSV z banku</label>
     <input type="file" id="csvFiles" accept=".csv,.txt" multiple />
-    <div class="muted-text">ObsĹ‚uguje Windows-1250 i UTF-8, separator <code>;</code> lub <code>,</code>. Daty: DD.MM.YYYY, DD-MM-YYYY, DD/MM/YYYY, YYYY-MM-DD (fallback na Data ksiÄ™gowania).</div>
+    <div class="muted-text">Obsługuje Windows-1250 i UTF-8, separator <code>;</code> lub <code>,</code>. Daty: DD.MM.YYYY, DD-MM-YYYY, DD/MM/YYYY, YYYY-MM-DD (fallback na Data księgowania).</div>
     <div id="loadedFiles" style="margin-top:6px;"></div>
   </div>
 </div>
@@ -111,7 +112,7 @@
   <div class="controls">
     <label class="btn" for="addCsv">+ Dodaj kolejny CSV</label>
     <input type="file" id="addCsv" accept=".csv,.txt" multiple />
-    <button class="btn btn-danger btn-sm" onclick="clearData()">WyczyĹ›Ä‡ dane</button>
+    <button class="btn btn-danger btn-sm" onclick="clearData()">Wyczyść dane</button>
     <select id="catFilter" onchange="applyFilters()"><option value="ALL">Wszystkie kategorie</option></select>
     <select id="conFilter" onchange="applyFilters()"><option value="ALL">Wszyscy kontrahenci</option></select>
     <button class="btn btn-secondary btn-sm" onclick="resetFilters()">Resetuj filtry</button>
@@ -121,47 +122,47 @@
   <div class="stats-grid" id="kpis"></div>
   <div class="charts">
     <div class="card">
-      <h3>Smart Saver â€” odĹ‚oĹĽone w czasie (miesiÄ™cznie)</h3>
-      <div class="canvas-wrap"><canvas id="chSmartSaver"></canvas><small>ĹąrĂłdĹ‚o: tytuĹ‚y â€žSmart Saverâ€ť, wykluczone z realnych wydatkĂłw</small></div>
+      <h3>Smart Saver — odłożone w czasie (miesięcznie)</h3>
+      <div class="canvas-wrap"><canvas id="chSmartSaver"></canvas><small>źródło: tytuły "Smart Saver", wykluczone z realnych wydatków</small></div>
     </div>
     <div class="card">
-      <h3>WpĹ‚ywy vs Realne wydatki (miesiÄ™cznie)</h3>
-      <div class="canvas-wrap"><canvas id="chCompare"></canvas><small>WpĹ‚ywy bez transferĂłw wĹ‚asnych/rodzinnych; wydatki bez transferĂłw i Smart Saver</small></div>
+      <h3>Wpływy vs Realne wydatki (miesięcznie)</h3>
+      <div class="canvas-wrap"><canvas id="chCompare"></canvas><small>Wpływy bez transferów własnych/rodzinnych; wydatki bez transferów i Smart Saver</small></div>
     </div>
     <div class="card">
       <h3>Wydatki wg kategorii</h3>
-      <div class="canvas-wrap"><canvas id="chCategory"></canvas><small>Tylko realne wydatki po odsianiu transferĂłw</small></div>
+      <div class="canvas-wrap"><canvas id="chCategory"></canvas><small>Tylko realne wydatki po odsianiu transferów</small></div>
     </div>
     <div class="card">
       <h3>Wybrany kontrahent / kategoria w czasie</h3>
-      <div class="canvas-wrap"><canvas id="chFiltered"></canvas><small>Zgodnie z aktywnym filtrem powyĹĽej</small></div>
+      <div class="canvas-wrap"><canvas id="chFiltered"></canvas><small>Zgodnie z aktywnym filtrem powyżej</small></div>
     </div>
   </div>
   <div class="card">
-    <h3 style="margin:0 0 8px 0;">Transakcje â€” aktywny filtr</h3>
+    <h3 style="margin:0 0 8px 0;">Transakcje — aktywny filtr</h3>
     <input type="text" id="tableSearch" class="search-bar" placeholder="Szukaj w tabeli transakcji..." oninput="renderTransactionTable()">
     <div style="overflow-x:auto; max-height: 380px; overflow-y: auto;">
       <table id="txTable">
-        <thead><tr><th>Data</th><th>Kontrahent (kanoniczny)</th><th class="raw-preview">Kontrahent (surowy)</th><th>TytuĹ‚</th><th class="num">Kwota</th><th class="num">Kategoria</th><th>Plik</th></tr></thead>
+        <thead><tr><th>Data</th><th>Kontrahent (kanoniczny)</th><th class="raw-preview">Kontrahent (surowy)</th><th>Tytuł</th><th class="num">Kwota</th><th class="num">Kategoria</th><th>Plik</th></tr></thead>
         <tbody id="txBody"></tbody>
       </table>
     </div>
-    <div id="txEmpty" class="empty-msg hidden">Brak transakcji speĹ‚niajÄ…cych filtr.</div>
+    <div id="txEmpty" class="empty-msg hidden">Brak transakcji spełniających filtr.</div>
   </div>
 </section>
 <section id="tab-family" class="panel">
   <div class="controls">
-    <span class="small" id="familySubtitle">Transfery rodzinne â€” wybierz osobÄ™ z kafelka poniĹĽej.</span>
-    <button class="btn btn-secondary btn-sm" onclick="showFamilyList()" id="btnFamilyBack" style="display:none;">â† WrĂłÄ‡ do listy osĂłb</button>
+    <span class="small" id="familySubtitle">Transfery rodzinne — wybierz osobę z kafelka poniżej.</span>
+    <button class="btn btn-secondary btn-sm" onclick="showFamilyList()" id="btnFamilyBack" style="display:none;">← Wróć do listy osób</button>
   </div>
 
-  <!-- Widok listy osĂłb (kafelki) -->
+  <!-- Widok listy osób (kafelki) -->
   <div id="familyListView">
     <div class="family-grid" id="familyGrid"></div>
-    <div id="familyListEmpty" class="empty-msg hidden">Brak transferĂłw rodzinnych.</div>
+    <div id="familyListEmpty" class="empty-msg hidden">Brak transferów rodzinnych.</div>
   </div>
 
-  <!-- Widok szczegĂłĹ‚owy osoby (peĹ‚na strona) -->
+  <!-- Widok szczegółowy osoby (pełna strona) -->
   <div id="familyDetailView" class="hidden">
     <div class="card" style="margin-bottom:14px;">
       <h3 id="familyDetailPersonName" style="margin:0 0 8px 0;"></h3>
@@ -169,10 +170,10 @@
     </div>
     <div class="grid2" id="familyDetailCharts" style="margin-bottom:14px;"></div>
     <div class="card" id="familyDetailTableCard">
-      <h4 style="margin:0 0 8px 0;">PeĹ‚na tabela transakcji</h4>
+      <h4 style="margin:0 0 8px 0;">Pełna tabela transakcji</h4>
       <div style="overflow-x:auto;">
         <table id="familyDetailTable">
-          <thead><tr><th>Data</th><th>Kontrahent (surowy)</th><th>Rodzaj</th><th>TytuĹ‚</th><th class="num">Kwota</th><th>Plik</th></tr></thead>
+          <thead><tr><th>Data</th><th>Kontrahent (surowy)</th><th>Rodzaj</th><th>Tytuł</th><th class="num">Kwota</th><th>Plik</th></tr></thead>
           <tbody id="familyDetailBody"></tbody>
         </table>
       </div>
@@ -182,7 +183,7 @@
 </section>
 <section id="tab-audit" class="panel">
   <div class="controls">
-    <span class="small">Kontrahenci spoza reguĹ‚ z <code>rules.js</code> â€” wybierz jeden, aby wygenerowaÄ‡ gotowy wpis do <b>PERMANENT_RULES</b>.</span>
+    <span class="small">Kontrahenci spoza reguł z <code>rules.js</code> — wybierz jeden, aby wygenerować gotowy wpis do <b>PERMANENT_RULES</b>.</span>
   </div>
   <div class="grid2">
     <div class="card">
@@ -198,34 +199,34 @@
       <textarea id="auditRulesSnippet" readonly placeholder="Wybierz kontrahenta po lewej..."></textarea>
       <div class="toolbar" style="margin-top:8px;">
         <button class="btn btn-sm" onclick="copyAuditSnippet()">Kopiuj wpis</button>
-        <button class="btn btn-sm btn-secondary" onclick="clearAuditSelection()">WyczyĹ›Ä‡</button>
+        <button class="btn btn-sm btn-secondary" onclick="clearAuditSelection()">Wyczyść</button>
       </div>
-      <p class="muted-text small">Wklej wygenerowany obiekt do sekcji <code>PERMANENT_RULES</code> w <code>rules.js</code> i odĹ›wieĹĽ stronÄ™.</p>
+      <p class="muted-text small">Wklej wygenerowany obiekt do sekcji <code>PERMANENT_RULES</code> w <code>rules.js</code> i odśwież stronę.</p>
     </div>
   </div>
 </section>
 
 <section id="tab-extractor" class="panel">
   <div class="toolbar">
-    <button class="btn btn-sm btn-success" onclick="downloadRulesJs()">Pobierz bieĹĽÄ…cy rules.js</button>
-    <button class="btn btn-sm" onclick="exportContractorsJson()">Eksportuj kontrahentĂłw (JSON)</button>
-    <button class="btn btn-sm btn-secondary" onclick="previewRulesJs()">PodglÄ…d rules.js</button>
+    <button class="btn btn-sm btn-success" onclick="downloadRulesJs()">Pobierz bieżący rules.js</button>
+    <button class="btn btn-sm" onclick="exportContractorsJson()">Eksportuj kontrahentów (JSON)</button>
+    <button class="btn btn-sm btn-secondary" onclick="previewRulesJs()">Podgląd rules.js</button>
     <span id="extractorStatus" class="status-chip"></span>
   </div>
   <div class="card">
-    <h3>PodglÄ…d <code>rules.js</code> (PERMANENT_RULES + PATTERN_RULES)</h3>
+    <h3>Podgląd <code>rules.js</code> (PERMANENT_RULES + PATTERN_RULES)</h3>
     <textarea id="rulesPreview" readonly></textarea>
   </div>
   <div class="card" style="margin-top:12px;">
-    <h3>Eksport listy kontrahentĂłw (JSON)</h3>
-    <p class="small muted-text">Wygenerowana na podstawie wczytanych CSV â€” przydatna do dalszej analizy lub importu.</p>
+    <h3>Eksport listy kontrahentów (JSON)</h3>
+    <p class="small muted-text">Wygenerowana na podstawie wczytanych CSV — przydatna do dalszej analizy lub importu.</p>
     <textarea id="contractorsJson" readonly></textarea>
   </div>
 </section>
 <script>
-// ==================== KONFIGURACJA I STAĹE ====================
-const EXCLUDED_FROM_REAL = new Set(['Smart Saver', 'Transfer wĹ‚asny', 'Transfer rodzinny', 'Transfer bankowy', 'SpĹ‚ata karty', 'Ignoruj']);
-const EXCLUDED_FROM_INCOME = new Set(['Smart Saver', 'Transfer wĹ‚asny', 'Transfer rodzinny', 'Transfer bankowy', 'SpĹ‚ata karty', 'WypĹ‚ata', 'Ignoraj']);
+// ==================== KONFIGURACJA I STAŁE ====================
+const EXCLUDED_FROM_REAL = new Set(['Smart Saver', 'Transfer własny', 'Transfer rodzinny', 'Transfer bankowy', 'Spłata karty', 'Ignoruj']);
+const EXCLUDED_FROM_INCOME = new Set(['Smart Saver', 'Transfer własny', 'Transfer rodzinny', 'Transfer bankowy', 'Spłata karty', 'Wypłata', 'Ignoraj']);
 
 let allRows = [];        // {date, dateRaw, dateBook, contractor, contractorRaw, contractorCanon, title, amount, category, mapped, source, signature, month}
 let charts = {};
@@ -260,17 +261,17 @@ function canonicalContractor(rawName, title) {
   const t = (title || '').toLowerCase();
   const u = c.toUpperCase();
   if (t.includes('smart saver')) return 'Smart Saver';
-  if (/\bPRZELEW WĹASNY\b/.test(t) || /PRZELEW W\u0141ASNY/.test(u)) return 'Przelew wĹ‚asny (Marcin)';
-  if (/ZABKA|Ĺ»ABKA/.test(u)) return 'Ĺ»abka';
+  if (/\bPRZELEW WŁASNY\b/.test(t) || /PRZELEW W\u0141ASNY/.test(u)) return 'Przelew własny (Marcin)';
+  if (/ZABKA|ŻABKA/.test(u)) return 'Żabka';
   if (/NETTO/.test(u)) return 'Netto';
   if (/BIEDRONKA|JMP S\.A\./.test(u)) return 'Biedronka';
   if (/XTB/.test(u)) return 'XTB';
   if (/VINTED/.test(u)) return 'Vinted';
-  if (/KOWALEWSKI MARCIN|MARCIN KOWALEWSKI/.test(u)) return 'Przelew wĹ‚asny (Marcin)';
+  if (/KOWALEWSKI MARCIN|MARCIN KOWALEWSKI/.test(u)) return 'Przelew własny (Marcin)';
   if (/JOANNA KOWALEWSKA|KOWALEWSKA JOANNA/.test(u)) return 'Joanna Kowalewska';
   if (/MIKLAS MARTA|SEBASTIAN MARTA|DZIUBECZEK|MAMA\/1|JACEK KOWALEWSKI/.test(u)) return 'Transfer rodzinny (bliska rodzina)';
-  if (/ING BANK/.test(u) || /CITY MARCIN/.test(u)) return 'Bank / transfer wĹ‚asny';
-  if (/NOVIA/.test(u)) return 'NOVIA (wypĹ‚ata)';
+  if (/ING BANK/.test(u) || /CITY MARCIN/.test(u)) return 'Bank / transfer własny';
+  if (/NOVIA/.test(u)) return 'NOVIA (wypłata)';
   return c || '(BRAK KONTRAHENTA)';
 }
 
@@ -295,14 +296,14 @@ function escHtml(str) {
   return (str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 function formatPLN(num) {
-  return num.toLocaleString('pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' zĹ‚';
+  return num.toLocaleString('pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' zł';
 }
 
 // ==================== PARSOWANIE CSV (ING) ====================
 function parseCsv(text, fileName) {
   const lines = text.split(/\r?\n/).filter(l => l.trim().length > 0);
   const hIdx = lines.findIndex(l => l.toLowerCase().includes('data transakcji') && l.toLowerCase().includes('kwota'));
-  if (hIdx === -1) return { rows: [], info: { name: fileName, rows: 0, note: 'Nie znaleziono nagĹ‚Ăłwka CSV' } };
+  if (hIdx === -1) return { rows: [], info: { name: fileName, rows: 0, note: 'Nie znaleziono nagłówka CSV' } };
   const sep = lines[hIdx].split(';').length > lines[hIdx].split(',').length ? ';' : ',';
   const headers = parseCSVLine(lines[hIdx], sep).map(h => h.replace(/^"|"$/g, '').trim());
   const iD = headers.findIndex(h => h.toLowerCase().includes('data transakcji'));
@@ -323,7 +324,7 @@ function parseCsv(text, fileName) {
     const amount = iA >= 0 ? parseAmount(cols[iA]) : null;
     if (amount === null && !contractor && !title) continue;
 
-    // Data: Data transakcji, fallback Data ksiÄ™gowania
+    // Data: Data transakcji, fallback Data księgowania
     let date = parseDatePL(dateTxRaw);
     let dateUsed = dateTxRaw;
     if (!date) {
@@ -334,7 +335,7 @@ function parseCsv(text, fileName) {
     const d = date || new Date(NaN);
     const month = monthKey(d);
 
-    // Sygnatura deduplikacji: numer transakcji (kol. 8) lub data+kontrahent+tytuĹ‚+kwota
+    // Sygnatura deduplikacji: numer transakcji (kol. 8) lub data+kontrahent+tytuł+kwota
     const txNr = cols[7] ? cols[7].replace(/['\s]/g, '') : '';
     const signature = txNr || `${dateUsed}|${contractor}|${title}|${amount}`;
 
@@ -355,12 +356,12 @@ function classifyRow(contractorRaw, title, amount) {
   const u = key.toUpperCase();
   const hay = `${key} ${title || ''}`.toUpperCase();
 
-  // --- TWARDA KOLEJNOĹšÄ†: Smart Saver najpierw (nigdy nie "Transfer wĹ‚asny") ---
+  // --- TWARDA KOLEJNOść: Smart Saver najpierw (nigdy nie "Transfer własny") ---
   if (t.includes('smart saver') || u.includes('SMART SAVER')) {
     return { category: 'Smart Saver', finalCategory: 'Smart Saver', isSmartSaver: true, familyPerson: '', mapped: true };
   }
 
-  // --- TWARDA KOLEJNOĹšÄ†: Transfer rodzinny przed reguĹ‚ami po osobie/adresie ---
+  // --- TWARDA KOLEJNOść: Transfer rodzinny przed regułami po osobie/adresie ---
   const familyPat = /PRZELEW NA TELEFON|JOANNA KOWALEWSKA|KOWALEWSKA JOANNA|SEBASTIAN MARTA|MIKLAS MARTA|MARTA MIKLAS|DZIUBECZEK|MAMA\/1|KATARZYNA SZCZERBA|SZCZERBA KATARZYNA/;
   if (familyPat.test(hay)) {
     let person = '';
@@ -368,7 +369,7 @@ function classifyRow(contractorRaw, title, amount) {
     else if (/SEBASTIAN MARTA/.test(u)) person = 'Sebastian Marta';
     else if (/MIKLAS MARTA|MARTA MIKLAS/.test(u)) person = 'Marta Miklas';
     else if (/DZIUBECZEK/.test(u)) person = 'Dziubeczek';
-    else if (/MAMA\/1/.test(u)) person = 'Mama/1';
+    else if (/MAMA\/1/.test(u)) person = 'Joanna Kowalewska';
     else if (/KATARZYNA SZCZERBA|SZCZERBA KATARZYNA/.test(u)) person = 'Katarzyna Szczerba';
     else person = 'Przelew na telefon';
     return { category: 'Transfer rodzinny', finalCategory: 'Transfer rodzinny', isSmartSaver: false, familyPerson: person, mapped: true };
@@ -383,7 +384,7 @@ function classifyRow(contractorRaw, title, amount) {
       }
     }
   }
-  return { category: amount > 0 ? 'WpĹ‚ywy inne' : 'Inne', finalCategory: amount > 0 ? 'WpĹ‚ywy inne' : 'Inne', isSmartSaver: false, familyPerson: '', mapped: false };
+  return { category: amount > 0 ? 'Wpływy inne' : 'Inne', finalCategory: amount > 0 ? 'Wpływy inne' : 'Inne', isSmartSaver: false, familyPerson: '', mapped: false };
 }
 
 // ==================== WCZYTYWANIE PLIKI ====================
@@ -406,7 +407,7 @@ function handleFiles(fileList) {
         encodingUsed = 'Windows-1250';
       }
       const res = parseCsv(text, file.name);
-      // deduplikacja wzglÄ™dem juĹĽ wczytanych (po sygnaturze)
+      // deduplikacja względem już wczytanych (po sygnaturze)
       const existingSigs = new Set(allRows.map(r => r.signature));
       const added = res.rows.filter(r => !existingSigs.has(r.signature));
       added.forEach(r => { r.category = ''; r.mapped = false; classifyAndSet(r); allRows.push(r); });
@@ -420,13 +421,46 @@ function handleFiles(fileList) {
     reader.readAsArrayBuffer(file);
   });
 }
+function normalizePerson(rawName, title) {
+  const c = String(rawName || '').trim();
+  const t = String(title || '');
+  const u = c.toUpperCase();
+  const tu = t.toUpperCase();
+
+  // Wykryj przelew na telefon i wyciągnij końcówkę numeru (+48xxxxxxNNN)
+  const phoneMatch = tu.match(/\+48XXXXXX(\d{3})/);
+  const phoneEnding = phoneMatch ? phoneMatch[1] : null;
+
+  // Priorytet numeru telefonu (nadpisuje nazwę kontrahenta, np. KOZIOŁ MARCIN z 812 -> Marcin)
+  if (phoneEnding === '838') return 'Joanna Kowalewska';
+  if (phoneEnding === '812') return 'Marcin Kowalewski';
+  if (phoneEnding === '423') return 'Katarzyna Szczerba';
+  if (phoneEnding === '088' || phoneEnding === '033' || phoneEnding === '650') return 'Marta Miklas';
+  if (phoneEnding === '168') return 'Jacek Kowalewski';
+
+  // Nazwy kanoniczne
+  if (u === 'JOANNA KOWALEWSKA' || u === 'KOWALEWSKA JOANNA' || u === 'MAMA' || u === 'MAMA/1')
+    return 'Joanna Kowalewska';
+  if (u === 'KATARZYNA SZCZERBA' || u === 'SZCZERBA KATARZYNA' || u === 'KATARZYNA H SZCZERBA' || u === 'KOCHANIE' || u === 'DZIUBECZEK')
+    return 'Katarzyna Szczerba';
+  if (u === 'MARTA MIKLAS' || u === 'MIKLAS MARTA' || u === 'MARTA NIEMCY' || u === 'MARTA NOWY NUMER' || u === 'MARTUŚ' || u === 'MARTU´S' || u === 'MARTA' || u === 'SEBASTIAN MARTA')
+    return 'Marta Miklas';
+  if (u === 'JACEK KOWALEWSKI' || u === 'BRAT')
+    return 'Jacek Kowalewski';
+  if (u === 'MARCIN KOWALEWSKI' || u === 'MARCIN PIOTR KOWALEWSKI' || u === 'MARCIN P KOWALEWSKI' || u === 'DOM' || u === 'DON')
+    return 'Marcin Kowalewski';
+
+  // KOZIOŁ MARCIN (bez telefonu 812) i pozostałe nie zmapowane -> poza rodziną
+  return 'Inne osoby i firmy';
+}
+
 function classifyAndSet(r) {
   const c = classifyRow(r.contractorRaw, r.title, r.amount);
   r.category = c.category;
   r.finalCategory = c.finalCategory || c.category;
   r.isSmartSaver = c.isSmartSaver || false;
   r.mapped = c.mapped;
-  // Normalizacja osoby (rodzina) â€” mapuje aliasy i numery telefonĂłw na kanoniczne osoby
+  // Normalizacja osoby (rodzina) — mapuje aliasy i numery telefonów na kanoniczne osoby
   if (typeof normalizePerson === 'function') {
     const np = normalizePerson(r.contractorRaw, r.title);
     if (np === 'Inne osoby i firmy') {
@@ -443,7 +477,7 @@ function classifyAndSet(r) {
   }
 }
 function finishLoad() {
-  document.getElementById('loadStatus').textContent = `${allRows.length} operacji, ${new Set(allRows.map(r => r.source)).size} plik(Ăłw)`;
+  document.getElementById('loadStatus').textContent = `${allRows.length} operacji, ${new Set(allRows.map(r => r.source)).size} plik(ów)`;
   renderAll();
   renderAuditTab();
   renderExtractor();
@@ -526,12 +560,12 @@ function renderAll() {
   const diag = document.getElementById('diagnosticBox');
   if (noDate.length) {
     diag.className = 'diagnostic warn';
-    diag.textContent = `UWAGA: ${noDate.length} z ${allRows.length} wierszy nie ma rozpoznawalnej daty (BRAK daty) â€” wykresy mogÄ… byÄ‡ niepeĹ‚ne. SprawdĹş kolumnÄ™ â€žData transakcjiâ€ť / â€žData ksiÄ™gowaniaâ€ť.`;
+    diag.textContent = `UWAGA: ${noDate.length} z ${allRows.length} wierszy nie ma rozpoznawalnej daty (BRAK daty) — wykresy mogą być niepełne. Sprawdź kolumnę "Data transakcji" / "Data księgowania".`;
   } else {
     diag.className = 'diagnostic ok';
-    diag.textContent = `OK â€” wszystkie ${allRows.length} wiersze majÄ… rozpoznanÄ… datÄ™. Zakres: ${fmtDatePL(minDate())} â€” ${fmtDatePL(maxDate())}.`;
+    diag.textContent = `OK — wszystkie ${allRows.length} wiersze mają rozpoznaną datę. Zakres: ${fmtDatePL(minDate())} — ${fmtDatePL(maxDate())}.`;
   }
-  const payroll = allRows.filter(r => r.category === 'WypĹ‚ata' && r.amount > 0).reduce((s, r) => s + r.amount, 0);
+  const payroll = allRows.filter(r => r.category === 'Wypłata' && r.amount > 0).reduce((s, r) => s + r.amount, 0);
   const incomeAll = allRows.filter(r => r.amount > 0 && !EXCLUDED_FROM_INCOME.has(r.category)).reduce((s, r) => s + r.amount, 0);
   const spendReal = allRows.filter(r => r.amount < 0 && !EXCLUDED_FROM_REAL.has(r.category)).reduce((s, r) => s + Math.abs(r.amount), 0);
   const smartSaverRows = allRows.filter(r => r.isSmartSaver || r.finalCategory === 'Smart Saver');
@@ -539,19 +573,19 @@ function renderAll() {
   const smartSaverIn = smartSaverRows.filter(r => r.amount > 0).reduce((s, r) => s + r.amount, 0);
   const familyTransfers = allRows.filter(r => r.category === 'Transfer rodzinny').reduce((s, r) => s + r.amount, 0);
   document.getElementById('kpis').innerHTML = `
-    <div class="stat-card"><div class="stat-label">WypĹ‚ata (NOVIA)</div><div class="stat-val purple">${payroll.toFixed(2)} zĹ‚</div></div>
-    <div class="stat-card"><div class="stat-label">WpĹ‚ywy (bez transferĂłw)</div><div class="stat-val pos">+${incomeAll.toFixed(2)} zĹ‚</div></div>
-    <div class="stat-card"><div class="stat-label">Realne wydatki</div><div class="stat-val neg">${spendReal.toFixed(2)} zĹ‚</div></div>
-    <div class="stat-card"><div class="stat-label">Smart Saver (odĹ‚oĹĽone)</div><div class="stat-val acc">${smartSaverOut.toFixed(2)} zĹ‚</div><div style="font-size:0.75rem;color:var(--muted);margin-top:2px;">WpĹ‚ywy: ${smartSaverIn.toFixed(2)} zĹ‚ Â· Bilans: ${(smartSaverIn - smartSaverOut).toFixed(2)} zĹ‚</div></div>
-    <div class="stat-card"><div class="stat-label">Transfery rodzinne (bilans)</div><div class="stat-val warn">${familyTransfers.toFixed(2)} zĹ‚</div></div>
+    <div class="stat-card"><div class="stat-label">Wypłata (NOVIA)</div><div class="stat-val purple">${payroll.toFixed(2)} zł</div></div>
+    <div class="stat-card"><div class="stat-label">Wpływy (bez transferów)</div><div class="stat-val pos">+${incomeAll.toFixed(2)} zł</div></div>
+    <div class="stat-card"><div class="stat-label">Realne wydatki</div><div class="stat-val neg">${spendReal.toFixed(2)} zł</div></div>
+    <div class="stat-card"><div class="stat-label">Smart Saver (odłożone)</div><div class="stat-val acc">${smartSaverOut.toFixed(2)} zł</div><div style="font-size:0.75rem;color:var(--muted);margin-top:2px;">Wpływy: ${smartSaverIn.toFixed(2)} zł · Bilans: ${(smartSaverIn - smartSaverOut).toFixed(2)} zł</div></div>
+    <div class="stat-card"><div class="stat-label">Transfery rodzinne (bilans)</div><div class="stat-val warn">${familyTransfers.toFixed(2)} zł</div></div>
   `;
   const months = [...new Set(allRows.map(r => r.month).filter(Boolean))].sort();
   const ssByM = months.map(m => allRows.filter(r => r.month === m && r.category === 'Smart Saver' && r.amount < 0).reduce((s, r) => s + Math.abs(r.amount), 0));
   const incByM = months.map(m => allRows.filter(r => r.month === m && r.amount > 0 && !EXCLUDED_FROM_INCOME.has(r.category)).reduce((s, r) => s + r.amount, 0));
   const expByM = months.map(m => allRows.filter(r => r.month === m && r.amount < 0 && !EXCLUDED_FROM_REAL.has(r.category)).reduce((s, r) => s + Math.abs(r.amount), 0));
-  drawChart('chSmartSaver', 'line', months, [{ label: 'Smart Saver (miesiÄ™cznie)', data: ssByM, borderColor: '#38bdf8', backgroundColor: 'rgba(56,189,248,0.1)', tension: 0.3, fill: true }]);
+  drawChart('chSmartSaver', 'line', months, [{ label: 'Smart Saver (miesięcznie)', data: ssByM, borderColor: '#38bdf8', backgroundColor: 'rgba(56,189,248,0.1)', tension: 0.3, fill: true }]);
   drawChart('chCompare', 'bar', months, [
-    { label: 'WpĹ‚ywy', data: incByM, backgroundColor: '#4ade80' },
+    { label: 'Wpływy', data: incByM, backgroundColor: '#4ade80' },
     { label: 'Realne wydatki', data: expByM, backgroundColor: '#f87171' }
   ]);
   const catMap = {};
@@ -598,7 +632,7 @@ function drawChart(id, type, labels, datasets) {
   });
 }
 function catBadge(cat) {
-  const map = { 'WypĹ‚ata': 'ok', 'Smart Saver': 'acc', 'Transfer rodzinny': 'warn', 'Transfer wĹ‚asny': 'warn', 'Transfer bankowy': '', 'SpĹ‚ata karty': '', 'GotĂłwka': '' };
+  const map = { 'Wypłata': 'ok', 'Smart Saver': 'acc', 'Transfer rodzinny': 'warn', 'Transfer własny': 'warn', 'Transfer bankowy': '', 'Spłata karty': '', 'Gotówka': '' };
   return map[cat] ? `<span class="badge ${map[cat]}">${escHtml(cat)}</span>` : `<span class="badge">${escHtml(cat)}</span>`;
 }
 function renderTransactionTable() {
@@ -625,7 +659,7 @@ function typeLabel(title) {
   const t = (title || '').toLowerCase();
   if (t.includes('blik')) return 'Przelew na telefon BLIK';
   if (/przelew na telefon/.test(t)) return 'Przelew na telefon';
-  if (/wĹ‚asny|wl asny|zwrot/.test(t)) return 'WĹ‚asny / Zwrot wĹ‚asny';
+  if (/własny|wl asny|zwrot/.test(t)) return 'Własny / Zwrot własny';
   if (t.includes('revolut')) return 'Revolut';
   return 'Inne';
 }
@@ -647,7 +681,7 @@ function renderFamilyTab() {
   document.getElementById('familyDetailView').classList.add('hidden');
   document.getElementById('btnFamilyBack').style.display = 'none';
   selectedFamilyPerson = null;
-  document.getElementById('familySubtitle').textContent = 'Transfery rodzinne â€” wybierz osobÄ™ z kafelka poniĹĽej.';
+  document.getElementById('familySubtitle').textContent = 'Transfery rodzinne — wybierz osobę z kafelka poniżej.';
   const grid = document.getElementById('familyGrid');
   const empty = document.getElementById('familyListEmpty');
   const entries = FAMILY_PERSONS.map(p => ({ name: p, ...familyAggFromRows(getFamilyRows(p)) })).filter(e => e.count > 0);
@@ -661,9 +695,9 @@ function renderFamilyTab() {
     return `<div class="family-tile" onclick="showFamilyDetail('${escHtml(e.name).replace(/'/g, "\\'")}')">
       <div class="tile-name">${escHtml(e.name)}</div>
       <div class="tile-stat">Operacji: ${e.count}</div>
-      <div class="tile-stat">WpĹ‚aty: +${formatPLN(e.in)}</div>
-      <div class="tile-stat">WypĹ‚aty: -${formatPLN(e.out)}</div>
-      <div class="tile-balance ${balCls}">${e.bal.toFixed(2)} zĹ‚</div>
+      <div class="tile-stat">Wpłaty: +${formatPLN(e.in)}</div>
+      <div class="tile-stat">Wypłaty: -${formatPLN(e.out)}</div>
+      <div class="tile-balance ${balCls}">${e.bal.toFixed(2)} zł</div>
     </div>`;
   }).join('');
 }
@@ -690,20 +724,20 @@ function renderFamilyDetail(person) {
   document.getElementById('familyDetailPersonName').textContent = escHtml(person);
   document.getElementById('familyDetailStats').innerHTML = `
     <div class="family-stat"><span class="stat-v">${agg.count}</span><span class="stat-l">operacji</span></div>
-    <div class="family-stat"><span class="stat-v pos">+${formatPLN(agg.in)}</span><span class="stat-l">wpĹ‚aty</span></div>
-    <div class="family-stat"><span class="stat-v neg">-${formatPLN(agg.out)}</span><span class="stat-l">wypĹ‚aty</span></div>
-    <div class="family-stat"><span class="stat-v ${agg.bal>=0?'pos':'neg'}">${agg.bal.toFixed(2)} zĹ‚</span><span class="stat-l">bilans</span></div>
+    <div class="family-stat"><span class="stat-v pos">+${formatPLN(agg.in)}</span><span class="stat-l">wpłaty</span></div>
+    <div class="family-stat"><span class="stat-v neg">-${formatPLN(agg.out)}</span><span class="stat-l">wypłaty</span></div>
+    <div class="family-stat"><span class="stat-v ${agg.bal>=0?'pos':'neg'}">${agg.bal.toFixed(2)} zł</span><span class="stat-l">bilans</span></div>
   `;
   const typeEntries = Object.entries(agg.byType).sort((a,b)=>Math.abs(b[1].sum)-Math.abs(a[1].sum));
   const labels = typeEntries.map(([k])=>k);
   const counts = typeEntries.map(([,v])=>v.count);
   const sums = typeEntries.map(([,v])=>v.sum);
   document.getElementById('familyDetailCharts').innerHTML = `
-    <div class="card"><h4>Operacje wg rodzaju transakcji (iloĹ›Ä‡)</h4><div class="canvas-wrap"><canvas id="chFamilyTypes"></canvas></div></div>
+    <div class="card"><h4>Operacje wg rodzaju transakcji (ilość)</h4><div class="canvas-wrap"><canvas id="chFamilyTypes"></canvas></div></div>
     <div class="card"><h4>Operacje wg rodzaju transakcji (kwoty)</h4><div class="canvas-wrap"><canvas id="chFamilyAmounts"></canvas></div></div>
   `;
   drawChart('chFamilyTypes', 'bar', labels, [{ label: 'Liczba operacji', data: counts, backgroundColor: '#38bdf8' }]);
-  drawChart('chFamilyAmounts', 'bar', labels, [{ label: 'Kwota (zĹ‚)', data: sums, backgroundColor: '#facc15' }]);
+  drawChart('chFamilyAmounts', 'bar', labels, [{ label: 'Kwota (zł)', data: sums, backgroundColor: '#facc15' }]);
   const tb = document.getElementById('familyDetailBody');
   const empty = document.getElementById('familyDetailEmpty');
   if (!agg.rows.length) { tb.innerHTML = ''; empty.classList.remove('hidden'); return; }
@@ -718,7 +752,7 @@ function renderFamilyDetail(person) {
       <td class="small">${escHtml(r.source)}</td>
     </tr>`).join('');
 }
-// ==================== ZAKĹADKA AUDYT ====================
+// ==================== ZAKŁADKA AUDYT ====================
 function renderAuditTab() {
   const unmapped = {};
   allRows.filter(r => !r.mapped).forEach(r => {
@@ -733,13 +767,13 @@ function renderAuditTab() {
       <td>${escHtml(name)}</td>
       <td class="num">${v.count}</td>
       <td class="num">${v.sum < 0 ? '-' : '+'}${formatPLN(Math.abs(v.sum))}</td>
-      <td><button class="btn btn-sm" onclick="selectAudit('${escHtml(name).replace(/'/g, "\\'")}')">Wybierz â†’ wpis do rules.js</button></td>
+      <td><button class="btn btn-sm" onclick="selectAudit('${escHtml(name).replace(/'/g, "\\'")}')">Wybierz → wpis do rules.js</button></td>
     </tr>`).join('');
 }
 function selectAudit(name) {
   selectedAuditContractor = name;
   const sample = allRows.find(r => r.contractorRaw === name);
-  const cat = sample ? (sample.amount > 0 ? 'WpĹ‚ywy inne' : 'Inne') : 'Inne';
+  const cat = sample ? (sample.amount > 0 ? 'Wpływy inne' : 'Inne') : 'Inne';
   document.getElementById('auditRulesSnippet').value = `  ${JSON.stringify(name)}: ${JSON.stringify(cat)},\n`;
   document.getElementById('auditCopyStatus').classList.remove('hidden');
   setTimeout(() => document.getElementById('auditCopyStatus').classList.add('hidden'), 2500);
@@ -758,7 +792,7 @@ function copyAuditSnippet() {
     setTimeout(() => st.classList.add('hidden'), 2500);
   });
 }
-// ==================== ZAKĹADKA EKSTRAKTOR ====================
+// ==================== ZAKŁADKA EKSTRAKTOR ====================
 function renderExtractor() {
   if (typeof window.PERMANENT_RULES === 'undefined') return;
   const perm = window.PERMANENT_RULES;
@@ -774,7 +808,7 @@ function renderExtractor() {
 }
 function previewRulesJs() { renderExtractor(); }
 function downloadRulesJs() {
-  const text = document.getElementById('rulesPreview').value || '// rules.js nie zostaĹ‚ jeszcze wygenerowany';
+  const text = document.getElementById('rulesPreview').value || '// rules.js nie został jeszcze wygenerowany';
   downloadFile('rules.js', text, 'application/javascript');
 }
 function exportContractorsJson() {
