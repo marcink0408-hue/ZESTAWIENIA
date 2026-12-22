@@ -1,7 +1,11 @@
 // rules.js — reguły klasyfikacji transakcji (wspólne dla całej aplikacji)
+// PRIORYTET (twarda kolejność w index.html classifyRow):
+//  1) SMART SAVER (tytuł lub kontrahent zawiera "smart saver") -> "Smart Saver", nigdy "Transfer własny"
+//  2) Przelew na telefon / rodzina -> "Transfer rodzinny" + familyPerson
+//  3) PERMANENT_RULES (dokładny klucz kontrahenta)
+//  4) PATTERN_RULES (wzorzec w nazwie kontrahenta lub tytule)
 // Wszystkie nazwy kluczy w PERMANENT_RULES to surowe nazwy kontrahentów z wyciągu.
-// Wartości to kategorie. Klasyfikacja: najpierw PERMANENT_RULES (dokładny klucz),
-// potem PATTERN_RULES (wzorzec w nazwie kontrahenta lub tytule).
+// Wartości to kategorie.
 
 const PATTERN_RULES = [
   { cat: 'Smart Saver', patterns: ['SMART SAVER'] },
@@ -74,10 +78,10 @@ const PERMANENT_RULES = {
   // Zakupy spożywcze (w realnych wydatkach)
   'IWONA SZADKOWSKA 35525 PYSKOWICE': 'Zakupy spożywcze',
 
-  // Inne stałe mapowania
-  'KATARZYNA GNYP GLIWICE 44100 POL': 'Osoby / Przelewy',
-  'SLAWOMIR GRABOWSKI ZABRZE 41800 PO': 'Osoby / Przelewy',
-  'MONIKA SLUPSK POL': 'Osoby / Przelewy',
+  // Wyjątki z audytu — nie automatycznie "Osoby / Przelewy"
+  'KATARZYNA GNYP GLIWICE 44100 POL': 'Do weryfikacji',
+  'SLAWOMIR GRABOWSKI ZABRZE 41800 PO': 'Do weryfikacji',
+  'MONIKA SLUPSK POL': 'Do weryfikacji',
   'PAYPRO S.A. PASTELOWA 8 POZNAN': 'Transport',
   'PAYPRO S.A. UL. PASTELOWA 8 POZNAN': 'Transport',
   'TERG SPÓŁKA AKCYJNA ZA DWORCEM 1D ZŁOTÓW': 'RTV / AGD',

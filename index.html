@@ -93,6 +93,7 @@
 </div>
 <div class="tabs">
   <button class="tab active" onclick="openTab('dashboard', this)">Dashboard</button>
+  <button class="tab" onclick="openTab('family', this)">Transfer rodzinny</button>
   <button class="tab" onclick="openTab('audit', this)">Audyt i nieprzypisani</button>
   <button class="tab" onclick="openTab('extractor', this)">Ekstraktor rules.js</button>
 </div>
@@ -101,8 +102,10 @@
     <label class="btn" for="addCsv">+ Dodaj kolejny CSV</label>
     <input type="file" id="addCsv" accept=".csv,.txt" multiple />
     <button class="btn btn-danger btn-sm" onclick="clearData()">Wyczyść dane</button>
-    <select id="catFilter"><option value="ALL">Wszystkie kategorie</option></select>
-    <select id="conFilter"><option value="ALL">Wszyscy kontrahenci</option></select>
+    <select id="catFilter" onchange="applyFilters()"><option value="ALL">Wszystkie kategorie</option></select>
+    <select id="conFilter" onchange="applyFilters()"><option value="ALL">Wszyscy kontrahenci</option></select>
+    <button class="btn btn-secondary btn-sm" onclick="resetFilters()">Resetuj filtry</button>
+    <span id="filterCount" class="status-chip"></span>
     <span id="loadStatus" class="status-chip"></span>
   </div>
   <div class="stats-grid" id="kpis"></div>
@@ -134,6 +137,31 @@
       </table>
     </div>
     <div id="txEmpty" class="empty-msg hidden">Brak transakcji spełniających filtr.</div>
+  </div>
+</section>
+<section id="tab-family" class="panel">
+  <div class="controls">
+    <span class="small">Transfery rodzinne — rozbicie na osoby (suma, liczba operacji, bilans). Kliknij osobę, aby zobaczyć jej przelewy.</span>
+  </div>
+  <div class="card">
+    <h3 style="margin:0 0 8px 0;">Transfery rodzinne wg osób</h3>
+    <div style="overflow-x:auto;">
+      <table id="familyAggTable">
+        <thead><tr><th>Osoba</th><th class="num">Operacji</th><th class="num">Wpłaty (zł)</th><th class="num">Wypłaty (zł)</th><th class="num">Bilans (zł)</th><th>Akcja</th></tr></thead>
+        <tbody id="familyAggBody"></tbody>
+      </table>
+    </div>
+    <div id="familyAggEmpty" class="empty-msg hidden">Brak transferów rodzinnych.</div>
+  </div>
+  <div class="card" style="margin-top:12px;">
+    <h3 id="familyDetailTitle" style="margin:0 0 8px 0;">Przelewy wybranej osoby</h3>
+    <div style="overflow-x:auto; max-height: 300px; overflow-y: auto;">
+      <table id="familyDetailTable">
+        <thead><tr><th>Data</th><th>Kontrahent (surowy)</th><th>Tytuł</th><th class="num">Kwota</th><th>Plik</th></tr></thead>
+        <tbody id="familyDetailBody"></tbody>
+      </table>
+    </div>
+    <div id="familyDetailEmpty" class="empty-msg hidden">Wybierz osobę z tabeli powyżej.</div>
   </div>
 </section>
 <section id="tab-audit" class="panel">
@@ -298,7 +326,7 @@ function parseCsv(text, fileName) {
       date, dateRaw: dateUsed, dateBook: dateBookRaw, month,
       contractor: contractor.trim(), contractorRaw: contractor.trim(),
       contractorCanon: canonicalContractor(contractor, title),
-      title: title.trim(), amount, category: '', mapped: false,
+      title: title.trim(), amount, category: '', finalCategory: '', isSmartSaver: false, familyPerson: '', mapped: false,
       source: fileName, signature
     });
   }
@@ -307,17 +335,39 @@ function parseCsv(text, fileName) {
 
 function classifyRow(contractorRaw, title, amount) {
   const key = contractorRaw.trim();
-  const perm = (typeof PERMANENT_RULES !== 'undefined' && PERMANENT_RULES) ? PERMANENT_RULES[key] : null;
-  if (perm) return { category: perm, mapped: true };
+  const t = (title || '').toLowerCase();
+  const u = key.toUpperCase();
   const hay = `${key} ${title || ''}`.toUpperCase();
+
+  // --- TWARDA KOLEJNOŚĆ: Smart Saver najpierw (nigdy nie "Transfer własny") ---
+  if (t.includes('smart saver') || u.includes('SMART SAVER')) {
+    return { category: 'Smart Saver', finalCategory: 'Smart Saver', isSmartSaver: true, familyPerson: '', mapped: true };
+  }
+
+  // --- TWARDA KOLEJNOŚĆ: Transfer rodzinny przed regułami po osobie/adresie ---
+  const familyPat = /PRZELEW NA TELEFON|JOANNA KOWALEWSKA|KOWALEWSKA JOANNA|SEBASTIAN MARTA|MIKLAS MARTA|MARTA MIKLAS|DZIUBECZEK|MAMA\/1|KATARZYNA SZCZERBA|SZCZERBA KATARZYNA/;
+  if (familyPat.test(hay)) {
+    let person = '';
+    if (/JOANNA KOWALEWSKA|KOWALEWSKA JOANNA/.test(u)) person = 'Joanna Kowalewska';
+    else if (/SEBASTIAN MARTA/.test(u)) person = 'Sebastian Marta';
+    else if (/MIKLAS MARTA|MARTA MIKLAS/.test(u)) person = 'Marta Miklas';
+    else if (/DZIUBECZEK/.test(u)) person = 'Dziubeczek';
+    else if (/MAMA\/1/.test(u)) person = 'Mama/1';
+    else if (/KATARZYNA SZCZERBA|SZCZERBA KATARZYNA/.test(u)) person = 'Katarzyna Szczerba';
+    else person = 'Przelew na telefon';
+    return { category: 'Transfer rodzinny', finalCategory: 'Transfer rodzinny', isSmartSaver: false, familyPerson: person, mapped: true };
+  }
+
+  const perm = (typeof PERMANENT_RULES !== 'undefined' && PERMANENT_RULES) ? PERMANENT_RULES[key] : null;
+  if (perm) return { category: perm, finalCategory: perm, isSmartSaver: false, familyPerson: '', mapped: true };
   if (typeof PATTERN_RULES !== 'undefined' && PATTERN_RULES) {
     for (const rule of PATTERN_RULES) {
       if (rule.patterns.some(p => hay.includes(p.toUpperCase()))) {
-        return { category: rule.cat, mapped: true };
+        return { category: rule.cat, finalCategory: rule.cat, isSmartSaver: false, familyPerson: '', mapped: true };
       }
     }
   }
-  return { category: amount > 0 ? 'Wpływy inne' : 'Inne', mapped: false };
+  return { category: amount > 0 ? 'Wpływy inne' : 'Inne', finalCategory: amount > 0 ? 'Wpływy inne' : 'Inne', isSmartSaver: false, familyPerson: '', mapped: false };
 }
 
 // ==================== WCZYTYWANIE PLIKI ====================
@@ -357,6 +407,9 @@ function handleFiles(fileList) {
 function classifyAndSet(r) {
   const c = classifyRow(r.contractorRaw, r.title, r.amount);
   r.category = c.category;
+  r.finalCategory = c.finalCategory || c.category;
+  r.isSmartSaver = c.isSmartSaver || false;
+  r.familyPerson = c.familyPerson || '';
   r.mapped = c.mapped;
 }
 function finishLoad() {
@@ -375,7 +428,7 @@ dz.addEventListener('dragleave', () => dz.classList.remove('drag-over'));
 dz.addEventListener('drop', e => { e.preventDefault(); dz.classList.remove('drag-over'); handleFiles(e.dataTransfer.files); });
 
 function clearData() {
-  allRows = []; charts = {};
+  allRows = []; charts = {}; selectedFamilyPerson = null;
   document.getElementById('loadedFiles').innerHTML = '';
   document.getElementById('loadStatus').textContent = '';
   document.getElementById('diagnosticBox').className = 'diagnostic bad hidden';
@@ -396,12 +449,20 @@ function openTab(name, btn) {
   btn.classList.add('active');
   document.getElementById('tab-' + name).classList.add('active');
   if (name === 'dashboard') renderAll();
+  if (name === 'family') renderFamilyTab();
   if (name === 'extractor') renderExtractor();
 }
+function normVal(v) {
+  return String(v || '').trim().toLowerCase();
+}
 function getFiltered() {
-  const catF = document.getElementById('catFilter').value;
-  const conF = document.getElementById('conFilter').value;
-  return allRows.filter(r => (catF === 'ALL' || r.category === catF) && (conF === 'ALL' || r.contractorCanon === conF));
+  const catF = normVal(document.getElementById('catFilter').value);
+  const conF = normVal(document.getElementById('conFilter').value);
+  return allRows.filter(r => {
+    const fc = normVal(r.finalCategory || r.category);
+    const cc = normVal(r.contractorCanon || r.contractor);
+    return (catF === 'all' || fc === catF) && (conF === 'all' || cc === conF);
+  });
 }
 function populateFilters() {
   const cats = [...new Set(allRows.map(r => r.category))].sort();
@@ -437,13 +498,15 @@ function renderAll() {
   const payroll = allRows.filter(r => r.category === 'Wypłata' && r.amount > 0).reduce((s, r) => s + r.amount, 0);
   const incomeAll = allRows.filter(r => r.amount > 0 && !EXCLUDED_FROM_INCOME.has(r.category)).reduce((s, r) => s + r.amount, 0);
   const spendReal = allRows.filter(r => r.amount < 0 && !EXCLUDED_FROM_REAL.has(r.category)).reduce((s, r) => s + Math.abs(r.amount), 0);
-  const smartSaverOut = allRows.filter(r => r.category === 'Smart Saver' && r.amount < 0).reduce((s, r) => s + Math.abs(r.amount), 0);
+  const smartSaverRows = allRows.filter(r => r.isSmartSaver || r.finalCategory === 'Smart Saver');
+  const smartSaverOut = smartSaverRows.filter(r => r.amount < 0).reduce((s, r) => s + Math.abs(r.amount), 0);
+  const smartSaverIn = smartSaverRows.filter(r => r.amount > 0).reduce((s, r) => s + r.amount, 0);
   const familyTransfers = allRows.filter(r => r.category === 'Transfer rodzinny').reduce((s, r) => s + r.amount, 0);
   document.getElementById('kpis').innerHTML = `
     <div class="stat-card"><div class="stat-label">Wypłata (NOVIA)</div><div class="stat-val purple">${payroll.toFixed(2)} zł</div></div>
     <div class="stat-card"><div class="stat-label">Wpływy (bez transferów)</div><div class="stat-val pos">+${incomeAll.toFixed(2)} zł</div></div>
     <div class="stat-card"><div class="stat-label">Realne wydatki</div><div class="stat-val neg">${spendReal.toFixed(2)} zł</div></div>
-    <div class="stat-card"><div class="stat-label">Smart Saver (odłożone)</div><div class="stat-val acc">${smartSaverOut.toFixed(2)} zł</div></div>
+    <div class="stat-card"><div class="stat-label">Smart Saver (odłożone)</div><div class="stat-val acc">${smartSaverOut.toFixed(2)} zł</div><div style="font-size:0.75rem;color:var(--muted);margin-top:2px;">Wpływy: ${smartSaverIn.toFixed(2)} zł · Bilans: ${(smartSaverIn - smartSaverOut).toFixed(2)} zł</div></div>
     <div class="stat-card"><div class="stat-label">Transfery rodzinne (bilans)</div><div class="stat-val warn">${familyTransfers.toFixed(2)} zł</div></div>
   `;
   const months = [...new Set(allRows.map(r => r.month).filter(Boolean))].sort();
@@ -466,6 +529,21 @@ function renderAll() {
   const conF = document.getElementById('conFilter').value;
   drawChart('chFiltered', 'bar', months, [{ label: `Filtr: ${conF === 'ALL' ? 'wszyscy' : conF} / ${catF === 'ALL' ? 'wszystkie' : catF}`, data: conByM, backgroundColor: '#a78bfa' }]);
   renderTransactionTable();
+  // Licznik widocznych wierszy
+  document.getElementById('filterCount').textContent = `Pokazano ${filtered.length} z ${allRows.length} operacji`;
+  // Diagnostyka w konsoli
+  const uniqCats = [...new Set(allRows.map(r => r.finalCategory || r.category))].sort();
+  console.log('[DIAG] unikalne kategorie:', uniqCats.length, uniqCats);
+  console.log('[DIAG] filtr kat=', catF, 'kontr=', conF, '-> wierszy:', filtered.length, 'z', allRows.length);
+}
+function applyFilters() {
+  renderAll();
+}
+function resetFilters() {
+  document.getElementById('catFilter').value = 'ALL';
+  document.getElementById('conFilter').value = 'ALL';
+  document.getElementById('tableSearch').value = '';
+  renderAll();
 }
 function minDate() { let d = null; allRows.forEach(r => { if (r.date && !isNaN(r.date.getTime())) d = !d || r.date < d ? r.date : d; }); return d || new Date(NaN); }
 function maxDate() { let d = null; allRows.forEach(r => { if (r.date && !isNaN(r.date.getTime())) d = !d || r.date > d ? r.date : d; }); return d || new Date(NaN); }
@@ -502,6 +580,54 @@ function renderTransactionTable() {
       <td>${escHtml(r.title)}</td>
       <td class="num ${r.amount < 0 ? 'neg' : 'pos'}">${r.amount < 0 ? '-' : '+'}${formatPLN(Math.abs(r.amount))}</td>
       <td>${catBadge(r.category)}</td>
+      <td class="small">${escHtml(r.source)}</td>
+    </tr>`).join('');
+}
+let selectedFamilyPerson = null;
+function renderFamilyTab() {
+  const rows = allRows.filter(r => r.category === 'Transfer rodzinny' || r.finalCategory === 'Transfer rodzinny' || r.familyPerson);
+  const byPerson = {};
+  rows.forEach(r => {
+    const p = r.familyPerson || '(nieznana osoba)';
+    if (!byPerson[p]) byPerson[p] = { count: 0, in: 0, out: 0 };
+    byPerson[p].count++;
+    if (r.amount > 0) byPerson[p].in += r.amount; else byPerson[p].out += Math.abs(r.amount);
+  });
+  const entries = Object.entries(byPerson).sort((a, b) => Math.abs((b[1].in - b[1].out)) - Math.abs((a[1].in - a[1].out)));
+  const tb = document.getElementById('familyAggBody');
+  const empty = document.getElementById('familyAggEmpty');
+  if (!entries.length) { tb.innerHTML = ''; empty.classList.remove('hidden'); return; }
+  empty.classList.add('hidden');
+  tb.innerHTML = entries.map(([name, v]) => {
+    const bal = v.in - v.out;
+    return `<tr>
+      <td>${escHtml(name)}</td>
+      <td class="num">${v.count}</td>
+      <td class="num pos">+${formatPLN(v.in)}</td>
+      <td class="num neg">-${formatPLN(v.out)}</td>
+      <td class="num ${bal >= 0 ? 'pos' : 'neg'}">${bal.toFixed(2)} zł</td>
+      <td><button class="btn btn-sm" onclick="selectFamilyPerson('${escHtml(name).replace(/'/g, "\\'")}')">Pokaż przelewy</button></td>
+    </tr>`;
+  }).join('');
+  if (selectedFamilyPerson) renderFamilyDetail();
+}
+function selectFamilyPerson(name) {
+  selectedFamilyPerson = name;
+  document.getElementById('familyDetailTitle').textContent = `Przelewy: ${escHtml(name)}`;
+  renderFamilyDetail();
+}
+function renderFamilyDetail() {
+  const rows = allRows.filter(r => (r.category === 'Transfer rodzinny' || r.finalCategory === 'Transfer rodzinny') && r.familyPerson === selectedFamilyPerson);
+  const tb = document.getElementById('familyDetailBody');
+  const empty = document.getElementById('familyDetailEmpty');
+  if (!rows.length) { tb.innerHTML = ''; empty.classList.remove('hidden'); return; }
+  empty.classList.add('hidden');
+  tb.innerHTML = rows.map(r => `
+    <tr>
+      <td>${fmtDatePL(r.date)}</td>
+      <td class="raw-preview" title="${escHtml(r.contractorRaw)}">${escHtml(r.contractorRaw)}</td>
+      <td>${escHtml(r.title)}</td>
+      <td class="num ${r.amount < 0 ? 'neg' : 'pos'}">${r.amount < 0 ? '-' : '+'}${formatPLN(Math.abs(r.amount))}</td>
       <td class="small">${escHtml(r.source)}</td>
     </tr>`).join('');
 }
