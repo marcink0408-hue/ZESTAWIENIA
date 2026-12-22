@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Krok 1: Audytor Struktury CSV (Wyciąg Bankowy)</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #4ade80;
+      --red: #f87171;
+      --yellow: #facc15;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      margin: 0;
+      padding: 20px;
+      line-height: 1.5;
+    }
+    .container { max-width: 1400px; margin: 0 auto; }
+    h1 { font-size: 1.5rem; margin: 0 0 8px 0; color: var(--accent); }
+    p.sub { color: var(--muted); margin: 0 0 20px 0; font-size: 0.9rem; }
+    
+    .upload-box {
+      background: var(--card);
+      border: 2px dashed var(--border);
+      border-radius: 12px;
+      padding: 28px;
+      text-align: center;
+      margin-bottom: 24px;
+      transition: border-color 0.2s;
+    }
+    .upload-box:hover { border-color: var(--accent); }
+    input[type="file"] { display: none; }
+    .btn {
+      background: var(--accent);
+      color: #0f172a;
+      font-weight: 600;
+      padding: 10px 20px;
+      border-radius: 8px;
+      border: none;
+      cursor: pointer;
+      font-size: 0.95rem;
+      display: inline-block;
+    }
+    .btn:hover { opacity: 0.9; }
+    .btn-secondary {
+      background: #334155;
+      color: var(--text);
+      margin-left: 8px;
+    }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+    .stat-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+    }
+    .stat-label { font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+    .stat-val { font-size: 1.4rem; font-weight: 700; margin-top: 6px; }
+    .pos { color: var(--green); }
+    .neg { color: var(--red); }
+    .warn { color: var(--yellow); }
+
+    .tabs {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+    .tab {
+      background: var(--card);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      padding: 10px 16px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 0.9rem;
+    }
+    .tab.active {
+      background: var(--accent);
+      color: #0f172a;
+      border-color: var(--accent);
+    }
+
+    .panel { display: none; }
+    .panel.active { display: block; }
+
+    .table-wrap {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow-x: auto;
+      max-height: 620px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.88rem;
+    }
+    th, td {
+      padding: 10px 14px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+    }
+    th {
+      background: #0f172a;
+      color: var(--muted);
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      font-weight: 600;
+    }
+    tr:hover td { background: rgba(56, 189, 248, 0.06); }
+    .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      background: #334155;
+      color: var(--text);
+    }
+    .search-bar {
+      width: 100%;
+      padding: 10px 14px;
+      margin-bottom: 12px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--text);
+      font-size: 0.9rem;
+    }
+    .hidden { display: none; }
+    #copyStatus { color: var(--green); font-size: 0.85rem; margin-left: 10px; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <h1>Krok 1: Audytor i Skaner Wyciągu CSV</h1>
+  <p class="sub">Przetwarzanie w 100% lokalne w Twojej przeglądarce. Wgraj plik CSV z banku, aby przeanalizować wszystkie typy operacji przed budową dashboardu.</p>
+
+  <div class="upload-box" id="dropZone">
+    <label for="csvFile" class="btn">Wybierz plik CSV z banku</label>
+    <input type="file" id="csvFile" accept=".csv,.txt">
+    <p style="color: var(--muted); font-size: 0.85rem; margin-top: 10px;">
+      Obsługuje eksporty z ING (Windows-1250 i UTF-8, separator <code>;</code> lub <code>,</code>). Możesz też przeciągnąć plik tutaj.
+    </p>
+    <div id="fileInfo" style="margin-top: 8px; font-size: 0.85rem; color: var(--accent);"></div>
+  </div>
+
+  <div id="results" class="hidden">
+    <div style="margin-bottom: 16px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px;">
+      <button class="btn" onclick="copyReport(false)">Kopiuj podsumowanie struktur do Kroku 2</button>
+      <button class="btn btn-secondary" onclick="copyReport(true)">Kopiuj zanonimizowane (bez imion/adresów)</button>
+      <span id="copyStatus"></span>
+    </div>
+
+    <div class="stats-grid" id="statsGrid"></div>
+
+    <div class="tabs">
+      <button class="tab active" onclick="switchTab('expenses', this)">1. Kontrahenci - Rozchody (Wydatki)</button>
+      <button class="tab" onclick="switchTab('internal', this)">2. Wykryte Transfery / Smart Saver</button>
+      <button class="tab" onclick="switchTab('incomes', this)">3. Kontrahenci - Wpływy</button>
+      <button class="tab" onclick="switchTab('anomalies', this)">4. Nietypowe / Bez daty / Bez nazwy</button>
+    </div>
+
+    <input type="text" id="filterInput" class="search-bar" placeholder="Filtruj aktualną tabelę (wpisz nazwę sklepu, tytuł, kwotę...)" onkeyup="filterTable()">
+
+    <div id="panel-expenses" class="panel active"></div>
+    <div id="panel-internal" class="panel"></div>
+    <div id="panel-incomes" class="panel"></div>
+    <div id="panel-anomalies" class="panel"></div>
+  </div>
+</div>
+
+<script>
+let parsedRows = [];
+let auditSummary = {};
+
+const dropZone = document.getElementById('dropZone');
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.style.borderColor = '#38bdf8'; });
+dropZone.addEventListener('dragleave', () => { dropZone.style.borderColor = '#334155'; });
+dropZone.addEventListener('drop', e => {
+  e.preventDefault();
+  dropZone.style.borderColor = '#334155';
+  if (e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
+});
+document.getElementById('csvFile').addEventListener('change', e => {
+  if (e.target.files.length) handleFile(e.target.files[0]);
+});
+
+function handleFile(file) {
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    const buffer = e.target.result;
+    // Próba dekodowania UTF-8, jeśli są znaki zastępcze (), użyj Windows-1250
+    let text = new TextDecoder('utf-8').decode(buffer);
+    let encodingUsed = 'UTF-8';
+    if (text.includes('\uFFFD')) {
+      text = new TextDecoder('windows-1250').decode(buffer);
+      encodingUsed = 'Windows-1250';
+    }
+    document.getElementById('fileInfo').textContent = `Wczytano: ${file.name} (${encodingUsed}, ${(file.size/1024).toFixed(1)} KB)`;
+    processCSV(text);
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function parseCSVLine(line, sep) {
+  const result = [];
+  let cur = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i+1] === '"') { cur += '"'; i++; }
+      else { inQuotes = !inQuotes; }
+    } else if (ch === sep && !inQuotes) {
+      result.push(cur.trim());
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  result.push(cur.trim());
+  return result;
+}
+
+function parseAmount(raw) {
+  if (!raw) return null;
+  let cleaned = raw.replace(/\s+/g, '').replace(/PLN|EUR|USD/gi, '').replace(',', '.');
+  const val = parseFloat(cleaned);
+  return isNaN(val) ? null : val;
+}
+
+function isInternalOrTechnical(contractor, title) {
+  const c = (contractor || '').toLowerCase();
+  const t = (title || '').toLowerCase();
+
+  if (t.includes('smart saver')) return 'Smart Saver (auto-oszczędzanie)';
+  if (t.includes('przelew własny')) return 'Przelew własny';
+  if (t.includes('spłata karty kredytowej') || c.includes('city marcin')) return 'Spłata karty kredytowej';
+  if (c.includes('alior bank') || c.includes('milenium bank') || c.includes('millennium')) return 'Transfer między własnymi bankami';
+  if (c.includes('kowalewski marcin') || c.includes('marcin kowalewski')) return 'Operacja własna / BLIK własny';
+  return null;
+}
+
+function processCSV(text) {
+  const lines = text.split(/\r?\n/).filter(l => l.trim().length > 0);
+  
+  // Szukamy wiersza nagłówkowego zawierającego "Data transakcji" i "Kwota"
+  let headerIdx = lines.findIndex(l => l.toLowerCase().includes('data transakcji') && l.toLowerCase().includes('kwota'));
+  if (headerIdx === -1) headerIdx = 0;
+
+  const sep = (lines[headerIdx].split(';').length > lines[headerIdx].split(',').length) ? ';' : ',';
+  const headers = parseCSVLine(lines[headerIdx], sep).map(h => h.replace(/^"|"$/g, '').trim());
+
+  const idxDate = headers.findIndex(h => h.toLowerCase().includes('data transakcji'));
+  const idxBook = headers.findIndex(h => h.toLowerCase().includes('data księgowania'));
+  const idxContractor = headers.findIndex(h => h.toLowerCase().includes('kontrahent'));
+  const idxTitle = headers.findIndex(h => h.toLowerCase().includes('tytuł'));
+  const idxAmount = headers.findIndex(h => h.toLowerCase().includes('kwota'));
+
+  parsedRows = [];
+  for (let i = headerIdx + 1; i < lines.length; i++) {
+    const cols = parseCSVLine(lines[i], sep);
+    if (cols.length < 3) continue;
+    const dateTx = cols[idxDate] || '';
+    const dateBook = idxBook >= 0 ? (cols[idxBook] || '') : '';
+    const contractor = idxContractor >= 0 ? (cols[idxContractor] || '') : '';
+    const title = idxTitle >= 0 ? (cols[idxTitle] || '') : '';
+    const amount = idxAmount >= 0 ? parseAmount(cols[idxAmount]) : null;
+
+    if (!dateTx && amount === null) continue; // stopki bankowe
+
+    const techType = isInternalOrTechnical(contractor, title);
+    parsedRows.push({ dateTx, dateBook, contractor, title, amount, techType });
+  }
+
+  renderAudit();
+}
+
+function formatPLN(num) {
+  return num.toLocaleString('pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' zł';
+}
+
+function renderAudit() {
+  document.getElementById('results').classList.remove('hidden');
+
+  let totalRealExpense = 0;
+  let totalRealIncome = 0;
+  let totalInternalOut = 0;
+  let totalSmartSaver = 0;
+  let unbookedCount = 0;
+
+  const expenseGroups = {};
+  const internalGroups = {};
+  const incomeGroups = {};
+  const anomalies = [];
+
+  parsedRows.forEach(r => {
+    if (!r.dateBook || !r.contractor || r.amount === null) {
+      unbookedCount++;
+      anomalies.push(r);
+    }
+
+    const key = (r.contractor || '(BRAK KONTRAHENTA)').trim();
+
+    if (r.techType) {
+      if (r.techType.includes('Smart Saver') && r.amount < 0) totalSmartSaver += Math.abs(r.amount);
+      if (r.amount < 0) totalInternalOut += Math.abs(r.amount);
+
+      const tKey = `${r.techType} | ${key}`;
+      if (!internalGroups[tKey]) internalGroups[tKey] = { type: r.techType, name: key, count: 0, sum: 0, sample: r.title };
+      internalGroups[tKey].count++;
+      internalGroups[tKey].sum += (r.amount || 0);
+      return;
+    }
+
+    if (r.amount !== null && r.amount < 0) {
+      totalRealExpense += Math.abs(r.amount);
+      if (!expenseGroups[key]) expenseGroups[key] = { name: key, count: 0, sum: 0, titles: new Set() };
+      expenseGroups[key].count++;
+      expenseGroups[key].sum += Math.abs(r.amount);
+      if (r.title) expenseGroups[key].titles.add(r.title);
+    } else if (r.amount !== null && r.amount > 0) {
+      totalRealIncome += r.amount;
+      if (!incomeGroups[key]) incomeGroups[key] = { name: key, count: 0, sum: 0, titles: new Set() };
+      incomeGroups[key].count++;
+      incomeGroups[key].sum += r.amount;
+      if (r.title) incomeGroups[key].titles.add(r.title);
+    }
+  });
+
+  // Statystyki górne
+  const dates = parsedRows.map(r => r.dateTx).filter(Boolean);
+  const dateRange = dates.length ? `${dates[dates.length - 1]} — ${dates[0]}` : 'Brak dat';
+
+  document.getElementById('statsGrid').innerHTML = `
+    <div class="stat-card">
+      <div class="stat-label">Wiersze / Zakres dat</div>
+      <div class="stat-val">${parsedRows.length} op.</div>
+      <div style="font-size:0.8rem; color:var(--muted); margin-top:4px;">${dateRange}</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Realne Rozchody (po odsianiu)</div>
+      <div class="stat-val neg">-${formatPLN(totalRealExpense)}</div>
+      <div style="font-size:0.8rem; color:var(--muted); margin-top:4px;">${Object.keys(expenseGroups).length} unikalnych odbiorców</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Realne Wpływy (po odsianiu)</div>
+      <div class="stat-val pos">+${formatPLN(totalRealIncome)}</div>
+      <div style="font-size:0.8rem; color:var(--muted); margin-top:4px;">${Object.keys(incomeGroups).length} unikalnych nadawców</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Odłożone Smart Saver</div>
+      <div class="stat-val" style="color:var(--accent)">${formatPLN(totalSmartSaver)}</div>
+      <div style="font-size:0.8rem; color:var(--muted); margin-top:4px;">Wszystkie transfery wych.: ${formatPLN(totalInternalOut)}</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Nietypowe / Nierozliczone</div>
+      <div class="stat-val warn">${anomalies.length} op.</div>
+      <div style="font-size:0.8rem; color:var(--muted); margin-top:4px;">Brak daty księgowania lub nazwy</div>
+    </div>
+  `;
+
+  // Tabela 1: Wydatki
+  const expArr = Object.values(expenseGroups).sort((a, b) => b.sum - a.sum);
+  document.getElementById('panel-expenses').innerHTML = buildGroupTable(expArr, 'neg');
+
+  // Tabela 2: Wewnętrzne
+  const intArr = Object.values(internalGroups).sort((a, b) => Math.abs(b.sum) - Math.abs(a.sum));
+  document.getElementById('panel-internal').innerHTML = `
+    <div class="table-wrap"><table>
+      <thead><tr><th>Wykryta reguła</th><th>Kontrahent</th><th class="num">Liczba</th><th class="num">Bilans kwot</th><th>Przykładowy tytuł</th></tr></thead>
+      <tbody>
+        ${intArr.map(i => `<tr>
+          <td><span class="badge">${esc(i.type)}</span></td>
+          <td>${esc(i.name)}</td>
+          <td class="num">${i.count}</td>
+          <td class="num ${i.sum < 0 ? 'neg' : 'pos'}">${formatPLN(i.sum)}</td>
+          <td style="color:var(--muted)">${esc(i.sample)}</td>
+        </tr>`).join('')}
+      </tbody>
+    </table></div>`;
+
+  // Tabela 3: Wpływy
+  const incArr = Object.values(incomeGroups).sort((a, b) => b.sum - a.sum);
+  document.getElementById('panel-incomes').innerHTML = buildGroupTable(incArr, 'pos');
+
+  // Tabela 4: Anomalie
+  document.getElementById('panel-anomalies').innerHTML = `
+    <div class="table-wrap"><table>
+      <thead><tr><th>Data trans.</th><th>Data księg.</th><th>Kontrahent</th><th>Tytuł</th><th class="num">Kwota</th></tr></thead>
+      <tbody>
+        ${anomalies.map(a => `<tr>
+          <td>${esc(a.dateTx)}</td>
+          <td>${a.dateBook ? esc(a.dateBook) : '<span class="badge" style="background:#7f1d1d;color:#fecaca">BRAK</span>'}</td>
+          <td>${a.contractor ? esc(a.contractor) : '<span class="badge" style="background:#78350f;color:#fde68a">PUSTE</span>'}</td>
+          <td>${esc(a.title)}</td>
+          <td class="num ${a.amount < 0 ? 'neg' : 'pos'}">${a.amount !== null ? formatPLN(a.amount) : 'BRAK'}</td>
+        </tr>`).join('')}
+      </tbody>
+    </table></div>`;
+
+  auditSummary = { expArr, intArr, incArr, anomaliesCount: anomalies.length, totalRows: parsedRows.length };
+}
+
+function buildGroupTable(arr, cls) {
+  return `<div class="table-wrap"><table>
+    <thead><tr><th>Kontrahent (Odbiorca / Nadawca)</th><th class="num">Transakcji</th><th class="num">Łączna kwota</th><th>Przykładowe tytuły (max 2)</th></tr></thead>
+    <tbody>
+      ${arr.map(g => {
+        const sampleTitles = Array.from(g.titles).slice(0, 2).join(' | ');
+        return `<tr>
+          <td><strong>${esc(g.name)}</strong></td>
+          <td class="num">${g.count}</td>
+          <td class="num ${cls}">${cls === 'neg' ? '-' : '+'}${formatPLN(g.sum)}</td>
+          <td style="color:var(--muted)">${esc(sampleTitles)}</td>
+        </tr>`;
+      }).join('')}
+    </tbody>
+  </table></div>`;
+}
+
+function switchTab(name, btn) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById('panel-' + name).classList.add('active');
+  filterTable();
+}
+
+function filterTable() {
+  const q = document.getElementById('filterInput').value.toLowerCase();
+  const activePanel = document.querySelector('.panel.active');
+  if (!activePanel) return;
+  activePanel.querySelectorAll('tbody tr').forEach(tr => {
+    tr.style.display = tr.textContent.toLowerCase().includes(q) ? '' : 'none';
+  });
+}
+
+function esc(str) {
+  return (str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function anonymize(str) {
+  return (str || '')
+    .replace(/KOWALEWSKI MARCIN PIOTR|MARCIN KOWALEWSKI|KOWALEWSKI MARCIN/gi, '[JA]')
+    .replace(/DRZYMAŁY\s*\d+[\/\w\d]*/gi, '[ADRES]')
+    .replace(/44-120\s*PYSKOWICE/gi, '[MIASTO]')
+    .replace(/\b\d{26}\b/g, '[NR_KONTA]');
+}
+
+function copyReport(anon) {
+  if (!auditSummary.expArr) return;
+  const clean = s => anon ? anonymize(s) : s;
+  let out = `AUDYT CSV (${auditSummary.totalRows} wierszy, anomalie: ${auditSummary.anomaliesCount})\n\n`;
+  out += `--- TOP ROZCHODY (KONTRAHENCI) ---\n`;
+  auditSummary.expArr.slice(0, 60).forEach(e => {
+    const t = Array.from(e.titles)[0] || '';
+    out += `${clean(e.name)} | ilosc: ${e.count} | suma: -${e.sum.toFixed(2)} | tytul: ${clean(t)}\n`;
+  });
+  out += `\n--- WYKRYTE TRANSFERY WEWNĘTRZNE ---\n`;
+  auditSummary.intArr.forEach(i => {
+    out += `[${i.type}] ${clean(i.name)} | ilosc: ${i.count} | bilans: ${i.sum.toFixed(2)}\n`;
+  });
+  out += `\n--- WPŁYWY ---\n`;
+  auditSummary.incArr.forEach(i => {
+    const t = Array.from(i.titles)[0] || '';
+    out += `${clean(i.name)} | ilosc: ${i.count} | suma: +${i.sum.toFixed(2)} | tytul: ${clean(t)}\n`;
+  });
+
+  navigator.clipboard.writeText(out).then(() => {
+    const st = document.getElementById('copyStatus');
+    st.textContent = 'Skopiowano raport do schowka! Wklej go w odpowiedzi.';
+    setTimeout(() => st.textContent = '', 4000);
+  });
+}
+</script>
+</body>
+</html>

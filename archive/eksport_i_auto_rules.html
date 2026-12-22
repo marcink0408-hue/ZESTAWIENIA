@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Eksport kontrahentów + Auto-klasyfikator RULES</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #0f172a; color: #f1f5f9; margin: 0; padding: 20px; }
+    .wrap { max-width: 1280px; margin: 0 auto; }
+    .box { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+    button, label.btn { background: #38bdf8; color: #0f172a; border: 0; border-radius: 8px; padding: 9px 14px; font-weight: 700; cursor: pointer; display: inline-block; }
+    button.sec { background: #334155; color: #f1f5f9; }
+    input[type="file"] { display: none; }
+    .bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    textarea { width: 100%; height: 240px; background: #020617; color: #86efac; border: 1px solid #334155; border-radius: 8px; padding: 12px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { border-bottom: 1px solid #334155; padding: 7px 10px; text-align: left; }
+    .num { text-align: right; white-space: nowrap; }
+    .pill { padding: 2px 8px; border-radius: 999px; background: #334155; font-size: 12px; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <h2>Eksport listy kontrahentów → Auto-kategorie → Gotowy kod RULES</h2>
+  <div class="box">
+    <div class="bar">
+      <label class="btn" for="csv">1. Wgraj CSV</label>
+      <input type="file" id="csv" accept=".csv,.txt" />
+      <button class="sec" onclick="downloadJson()">2. Pobierz kontrahentów (JSON)</button>
+      <button onclick="runAutoClassify()">3. Auto-klasyfikuj i generuj RULES</button>
+      <button class="sec" onclick="downloadRulesJs()">4. Pobierz rules.js</button>
+      <span id="status" style="color:#94a3b8;font-size:13px;"></span>
+    </div>
+  </div>
+
+  <div class="box">
+    <div style="font-weight:700;margin-bottom:8px;">Podgląd wygenerowanego <code>rules.js</code></div>
+    <textarea id="rulesOut" readonly></textarea>
+  </div>
+
+  <div class="box">
+    <div style="font-weight:700;margin-bottom:8px;">Tylko niepewne / wymagające szybkiego spojrzenia (zamiast kilkuset pozycji)</div>
+    <div style="max-height:360px;overflow:auto;">
+      <table>
+        <thead><tr><th>Kontrahent</th><th>Dir</th><th class="num">Ile</th><th class="num">Suma</th><th>Propozycja</th></tr></thead>
+        <tbody id="reviewBody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+// Reguły słownikowe + wzorce (możesz dopisywać własne słowa kluczowe)
+const KEYWORD_RULES = [
+  { cat: 'Smart Saver', patterns: ['smart saver'] },
+  { cat: 'Wypłata', patterns: ['novia'] },
+  { cat: 'Inwestycje (XTB)', patterns: ['xtb'] },
+  { cat: 'Emerytura', patterns: ['uniqa emerytura', 'ike', 'ikze', 'sfio'] },
+  { cat: 'Zakupy online', patterns: ['allegro', 'amazon', 'temu', 'ceneo'] },
+  { cat: 'Prąd', patterns: ['tauron', 'energa', 'enea', 'pge'] },
+  { cat: 'Gaz', patterns: ['pgnig', 'pgnig obr'] },
+  { cat: 'Internet / TV', patterns: ['vectra', 'upc', 'play', 'toya', 'canal+'] },
+  { cat: 'Telefon', patterns: ['orange flex', 'orange', 't-mobile', 'plus'] },
+  { cat: 'Zdrowie', patterns: ['lux med', 'medicover', 'apteka', 'doz'] },
+  { cat: 'Subskrypcje', patterns: ['netflix', 'spotify', 'youtube', 'google', 'apple.com'] },
+  { cat: 'Spłata karty', patterns: ['spłata karty', 'city marcin', 'citibank'] },
+  { cat: 'Transfer bankowy', patterns: ['ing bank slaski', 'alior', 'milenium', 'millennium', 'mbank', 'pkobp'] },
+  { cat: 'Transfer własny', patterns: ['kowalewski marcin', 'marcin kowalewski', 'przelew własny'] },
+  { cat: 'Gotówka', patterns: ['wypłata gotówki', 'bankomat'] }
+];
+
+let contractors = [];
+
+document.getElementById('csv').addEventListener('change', e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = ev => {
+    const buf = ev.target.result;
+    let text = new TextDecoder('utf-8').decode(buf);
+    if (text.includes('\uFFFD')) text = new TextDecoder('windows-1250').decode(buf);
+    parseCsv(text, file.name);
+  };
+  reader.readAsArrayBuffer(file);
+});
+
+function splitCsvLine(line, sep) {
+  const res = []; let cur = ''; let q = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (c === '"') { if (q && line[i+1] === '"') { cur += '"'; i++; } else q = !q; }
+    else if (c === sep && !q) { res.push(cur.trim()); cur = ''; }
+    else cur += c;
+  }
+  res.push(cur.trim());
+  return res;
+}
+
+function parseAmount(s) {
+  if (!s) return null;
+  const v = parseFloat(s.replace(/\s+/g, '').replace(/PLN|EUR|USD/gi, '').replace(',', '.'));
+  return Number.isFinite(v) ? v : null;
+}
+
+function normName(c, t) {
+  if ((t || '').toLowerCase().includes('smart saver')) return 'SMART SAVER';
+  return (c || 'BRAK KONTRAHENTA').replace(/\s+/g, ' ').replace(/\b\d{2}-\d{3}\b/g, '').trim().toUpperCase();
+}
+
+function parseCsv(text, name) {
+  const lines = text.split(/\r?\n/).filter(l => l.trim());
+  const hIdx = Math.max(0, lines.findIndex(l => l.toLowerCase().includes('data transakcji') && l.toLowerCase().includes('kwota')));
+  const sep = lines[hIdx].split(';').length >= lines[hIdx].split(',').length ? ';' : ',';
+  const headers = splitCsvLine(lines[hIdx], sep).map(h => h.replace(/^"|"$/g, '').toLowerCase());
+  const iC = headers.findIndex(h => h.includes('kontrahent'));
+  const iT = headers.findIndex(h => h.includes('tytuł'));
+  const iA = headers.findIndex(h => h.includes('kwota'));
+
+  const map = new Map();
+  let totalOps = 0;
+  for (let i = hIdx + 1; i < lines.length; i++) {
+    const cols = splitCsvLine(lines[i], sep);
+    const amt = iA >= 0 ? parseAmount(cols[iA]) : null;
+    if (amt === null) continue;
+    totalOps++;
+    const key = normName(iC >= 0 ? cols[iC] : '', iT >= 0 ? cols[iT] : '');
+    const dir = amt < 0 ? 'OUT' : 'IN';
+    const mk = `${key}__${dir}`;
+    if (!map.has(mk)) map.set(mk, { key, dir, count: 0, sum: 0, sampleTitle: iT >= 0 ? cols[iT] : '' });
+    const item = map.get(mk);
+    item.count++;
+    item.sum += amt;
+  }
+  contractors = Array.from(map.values()).sort((a, b) => Math.abs(b.sum) - Math.abs(a.sum));
+  document.getElementById('status').textContent = `${name}: ${totalOps} operacji → ${contractors.length} unikalnych kontrahentów`;
+  runAutoClassify();
+}
+
+function classifyOne(item) {
+  const hay = `${item.key} ${item.sampleTitle}`.toLowerCase();
+  for (const rule of KEYWORD_RULES) {
+    if (rule.patterns.some(p => hay.includes(p))) {
+      return { category: rule.cat, confident: true };
+    }
+  }
+  // Heurystyki dla reszty
+  if (item.dir === 'IN' && item.count === 1 && item.sum > 1000) return { category: 'Wpływ jednorazowy / do sprawdzenia', confident: false };
+  if (item.dir === 'IN') return { category: 'Wpływy inne', confident: false };
+  return { category: 'Inne', confident: false };
+}
+
+function runAutoClassify() {
+  const rules = {};
+  const review = [];
+  contractors.forEach(item => {
+    const res = classifyOne(item);
+    rules[item.key] = res.category;
+    if (!res.confident) review.push({ ...item, proposal: res.category });
+  });
+
+  const code = `const PERMANENT_RULES = {\n${Object.entries(rules).map(([k, v]) => `  ${JSON.stringify(k)}: ${JSON.stringify(v)},`).join('\n')}\n};\n`;
+  document.getElementById('rulesOut').value = code;
+
+  document.getElementById('reviewBody').innerHTML = review.slice(0, 120).map(r => `
+    <tr>
+      <td>${esc(r.key)}</td>
+      <td>${r.dir}</td>
+      <td class="num">${r.count}</td>
+      <td class="num">${r.sum.toFixed(2)}</td>
+      <td><span class="pill">${esc(r.proposal)}</span></td>
+    </tr>`).join('');
+}
+
+function downloadJson() {
+  downloadFile('kontrahenci_lista.json', JSON.stringify(contractors, null, 2), 'application/json');
+}
+
+function downloadRulesJs() {
+  downloadFile('rules.js', document.getElementById('rulesOut').value, 'application/javascript');
+}
+
+function downloadFile(filename, content, type) {
+  const blob = new Blob([content], { type });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+}
+
+function esc(s) { return (s || '').replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
+</script>
+</body>
+</html>
