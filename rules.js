@@ -88,8 +88,53 @@ const PERMANENT_RULES = {
   'KOMORNIK SĄDOWY PIOTR WEISS ZABRZE UL. ROGOŹNICKA 2': 'Opłaty / Prawo'
 };
 
+// ==================== NORMALIZACJA OSÓB (rodzina) ====================
+// Mapuje surowe nazwy kontrahentów i numery telefonów (przelewy na telefon)
+// na 5 kanonicznych osób. Wszystko co nie pasuje do rodziny -> "Inne osoby i firmy".
+function normalizePerson(rawName, title) {
+  const c = String(rawName || '').trim();
+  const t = String(title || '');
+  const u = c.toUpperCase();
+  const tu = t.toUpperCase();
+
+  // Wykryj przelew na telefon i wyciągnij końcówkę numeru (+48xxxxxxNNN)
+  const phoneMatch = tu.match(/\+48XXXXXX(\d{3})/);
+  const phoneEnding = phoneMatch ? phoneMatch[1] : null;
+
+  // Katarzyna Szczerba
+  if (u === 'KATARZYNA SZCZERBA' || u === 'SZCZERBA KATARZYNA' || u === 'KATARZYNA H SZCZERBA'
+      || u === 'KOCHANIE' || u === 'DZIUBECZEK'
+      || phoneEnding === '423') {
+    return 'Katarzyna Szczerba';
+  }
+  // Marta Miklas
+  if (u === 'MARTA MIKLAS' || u === 'MIKLAS MARTA' || u === 'MARTA NIEMCY'
+      || u === 'MARTA NOWY NUMER' || u === 'MARTUŚ' || u === 'MARTU´S'
+      || u === 'MARTA' || u === 'SEBASTIAN MARTA'
+      || phoneEnding === '088' || phoneEnding === '033' || phoneEnding === '650') {
+    return 'Marta Miklas';
+  }
+  // Jacek Kowalewski
+  if (u === 'JACEK KOWALEWSKI' || u === 'BRAT' || phoneEnding === '168') {
+    return 'Jacek Kowalewski';
+  }
+  // Marcin Kowalewski
+  if (u === 'MARCIN KOWALEWSKI' || u === 'MARCIN PIOTR KOWALEWSKI' || u === 'MARCIN P KOWALEWSKI'
+      || u === 'DOM' || u === 'DON'
+      || phoneEnding === '838' || phoneEnding === '812') {
+    return 'Marcin Kowalewski';
+  }
+  // Joanna Kowalewska
+  if (u === 'JOANNA KOWALEWSKA' || u === 'KOWALEWSKA JOANNA' || u === 'MAMA' || u === 'MAMA/1') {
+    return 'Joanna Kowalewska';
+  }
+  // Pozostałe osoby i firmy
+  return 'Inne osoby i firmy';
+}
+
 // Eksport dla modułów aplikacji
 if (typeof window !== 'undefined') {
   window.PATTERN_RULES = PATTERN_RULES;
   window.PERMANENT_RULES = PERMANENT_RULES;
+  window.normalizePerson = normalizePerson;
 }
