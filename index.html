@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="pl">
 <head>
   <meta charset="UTF-8" />
@@ -189,6 +189,7 @@
     <div class="card">
       <h3>Nieprzypisani kontrahenci</h3>
       <div class="muted-text small" style="margin-bottom:8px;">Grupa po nazwie surowym, liczba operacji i suma kwot.</div>
+      <div id="auditDiagnostic" class="muted-text small" style="margin-bottom:8px;"></div>
       <div style="max-height:430px; overflow:auto; border:1px solid var(--border); border-radius:8px; background:#0f172a;">
         <table id="auditTable"><thead><tr><th>Kontrahent (surowy)</th><th class="num">Operacji</th><th class="num">Suma</th><th>Akcja</th></tr></thead><tbody id="auditBody"></tbody></table>
       </div>
@@ -672,6 +673,12 @@ function renderTransactionTable() {
       <td>${catBadge(r.category)}</td>
       <td class="small">${escHtml(r.source)}</td>
     </tr>`).join('');
+  // Licznik diagnostyczny na gĂłrze sekcji â€žNieprzypisani kontrahenciâ€ť.
+  const ruleCount = Array.isArray(window.RULES) ? window.RULES.length : 0;
+  const diag = document.getElementById('auditDiagnostic');
+  if (diag) {
+    diag.innerHTML = `ReguĹ‚ zaĹ‚adowano z rules.js: <b>${ruleCount}</b> Â· Wierszy po weryfikacji classification: <b>${unclassifiedRows}</b> (powinno byÄ‡ 0 dla wpisĂłw objÄ™tych RULES).`;
+  }
 }
 let selectedFamilyPerson = null;
 const FAMILY_PERSONS = ['Katarzyna Szczerba','Marta Miklas','Jacek Kowalewski','Marcin Kowalewski','Joanna Kowalewska'];
@@ -771,11 +778,25 @@ function renderFamilyDetail(person) {
       <td class="num ${r.amount < 0 ? 'neg' : 'pos'}">${r.amount < 0 ? '-' : '+'}${formatPLN(Math.abs(r.amount))}</td>
       <td class="small">${escHtml(r.source)}</td>
     </tr>`).join('');
+  // Licznik diagnostyczny na gĂłrze sekcji â€žNieprzypisani kontrahenciâ€ť.
+  const ruleCount = Array.isArray(window.RULES) ? window.RULES.length : 0;
+  const diag = document.getElementById('auditDiagnostic');
+  if (diag) {
+    diag.innerHTML = `ReguĹ‚ zaĹ‚adowano z rules.js: <b>${ruleCount}</b> Â· Wierszy po weryfikacji classification: <b>${unclassifiedRows}</b> (powinno byÄ‡ 0 dla wpisĂłw objÄ™tych RULES).`;
+  }
 }
 // ==================== ZAKŁADKA AUDYT ====================
 function renderAuditTab() {
   const unmapped = {};
+  let unclassifiedRows = 0;
   allRows.filter(r => !r.mapped).forEach(r => {
+    const rCls = (typeof window.classify === 'function')
+      ? window.classify(r.contractorRaw)
+      : null;
+    // classify() zwraca { category, label } dla dopasowaĹ„ z RULES lub string
+    // "NieokreĹ›lone â€“ do weryfikacji" w przeciwnym razie.
+    if (rCls && typeof rCls === 'object' && typeof rCls.category === 'number') return;
+    unclassifiedRows++;
     if (!unmapped[r.contractorRaw]) unmapped[r.contractorRaw] = { count: 0, sum: 0 };
     unmapped[r.contractorRaw].count++;
     unmapped[r.contractorRaw].sum += r.amount;
@@ -789,6 +810,12 @@ function renderAuditTab() {
       <td class="num">${v.sum < 0 ? '-' : '+'}${formatPLN(Math.abs(v.sum))}</td>
       <td><button class="btn btn-sm" onclick="selectAudit('${escHtml(name).replace(/'/g, "\\'")}')">Wybierz → wpis do rules.js</button></td>
     </tr>`).join('');
+  // Licznik diagnostyczny na gĂłrze sekcji â€žNieprzypisani kontrahenciâ€ť.
+  const ruleCount = Array.isArray(window.RULES) ? window.RULES.length : 0;
+  const diag = document.getElementById('auditDiagnostic');
+  if (diag) {
+    diag.innerHTML = `ReguĹ‚ zaĹ‚adowano z rules.js: <b>${ruleCount}</b> Â· Wierszy po weryfikacji classification: <b>${unclassifiedRows}</b> (powinno byÄ‡ 0 dla wpisĂłw objÄ™tych RULES).`;
+  }
 }
 function selectAudit(name) {
   selectedAuditContractor = name;
