@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="pl">
 <head>
   <meta charset="UTF-8" />
@@ -228,6 +228,17 @@
 const EXCLUDED_FROM_REAL = new Set(['Smart Saver', 'Transfer własny', 'Transfer rodzinny', 'Transfer bankowy', 'Spłata karty', 'Ignoruj']);
 const EXCLUDED_FROM_INCOME = new Set(['Smart Saver', 'Transfer własny', 'Transfer rodzinny', 'Transfer bankowy', 'Spłata karty', 'Wypłata', 'Ignoraj']);
 
+// Mapowanie kategorii numerycznych z rules.js (RULES) na nazwy kategorii dashboardu
+const RULE_CAT_NAMES = {
+  1: 'Bankowość / finanse / płatności',
+  2: 'Spożywcza / gastronomia',
+  3: 'Odzież / tekstylia / beauty',
+  4: 'Zwierzęta',
+  5: 'Używki',
+  6: 'Instytucje / transport',
+  7: 'Pozostałe'
+};
+
 let allRows = [];        // {date, dateRaw, dateBook, contractor, contractorRaw, contractorCanon, title, amount, category, mapped, source, signature, month}
 let charts = {};
 let selectedAuditContractor = null;
@@ -377,6 +388,14 @@ function classifyRow(contractorRaw, title, amount) {
 
   const perm = (typeof PERMANENT_RULES !== 'undefined' && PERMANENT_RULES) ? PERMANENT_RULES[key] : null;
   if (perm) return { category: perm, finalCategory: perm, isSmartSaver: false, familyPerson: '', mapped: true };
+  // --- WPIĘCIE WSZYSTKICH 107 REGUŁ Z rules.js (lista RULES, kategorie 1-7) ---
+  if (typeof RULES !== 'undefined' && RULES) {
+    for (const rule of RULES) {
+      if (rule.match && rule.match.test(key)) {
+        return { category: RULE_CAT_NAMES[rule.category] || 'Pozostałe', finalCategory: RULE_CAT_NAMES[rule.category] || 'Pozostałe', isSmartSaver: false, familyPerson: '', mapped: true };
+      }
+    }
+  }
   if (typeof PATTERN_RULES !== 'undefined' && PATTERN_RULES) {
     for (const rule of PATTERN_RULES) {
       if (rule.patterns.some(p => hay.includes(p.toUpperCase()))) {
@@ -427,33 +446,38 @@ function normalizePerson(rawName, title) {
   const u = c.toUpperCase();
   const tu = t.toUpperCase();
 
-  // Wykryj przelew na telefon i wyciągnij końcówkę numeru (+48xxxxxxNNN)
-  const phoneMatch = tu.match(/\+48XXXXXX(\d{3})/);
-  const phoneEnding = phoneMatch ? phoneMatch[1] : null;
+  // Druga strona przelewu na telefon BLIK: kto wysĹ‚aĹ‚ / komu wysĹ‚ano (tytuĹ‚ "Dla X Od Y")
+  if (/OD\s*MIKLAS\s*MARTA|OD\s*MARTA\s*MIKLAS|OD\s*SEBASTIAN\s*MARTA/.test(tu)) return 'Marta Miklas';
+  if (/OD\s*MARCIN\s*KOZIOĹ|OD\s*KOZIOĹ\s*MARCIN/.test(tu) || u === 'KOZIOĹ MARCIN') return 'Inne osoby i firmy';
 
-  // Priorytet numeru telefonu (nadpisuje nazwę kontrahenta, np. KOZIOŁ MARCIN z 812 -> Marcin)
-  if (phoneEnding === '838') return 'Joanna Kowalewska';
-  if (phoneEnding === '812') return 'Marcin Kowalewski';
-  if (phoneEnding === '423') return 'Katarzyna Szczerba';
-  if (phoneEnding === '088' || phoneEnding === '033' || phoneEnding === '650') return 'Marta Miklas';
-  if (phoneEnding === '168') return 'Jacek Kowalewski';
-
-  // Nazwy kanoniczne
-  if (u === 'JOANNA KOWALEWSKA' || u === 'KOWALEWSKA JOANNA' || u === 'MAMA' || u === 'MAMA/1')
-    return 'Joanna Kowalewska';
+  // Priorytet 1: dokĹ‚adna nazwa / alias osoby (bezwzglÄ™dny priorytet przed numerem telefonu)
   if (u === 'KATARZYNA SZCZERBA' || u === 'SZCZERBA KATARZYNA' || u === 'KATARZYNA H SZCZERBA' || u === 'KOCHANIE' || u === 'DZIUBECZEK')
     return 'Katarzyna Szczerba';
-  if (u === 'MARTA MIKLAS' || u === 'MIKLAS MARTA' || u === 'MARTA NIEMCY' || u === 'MARTA NOWY NUMER' || u === 'MARTUŚ' || u === 'MARTU´S' || u === 'MARTA' || u === 'SEBASTIAN MARTA')
+  if (u === 'MARTA MIKLAS' || u === 'MIKLAS MARTA' || u === 'MARTA NIEMCY' || u === 'MARTA NOWY NUMER' || u === 'MARTUĹš' || u === 'MARTUÂ´S' || u === 'MARTA' || u === 'SEBASTIAN MARTA')
     return 'Marta Miklas';
+  if (u === 'JOANNA KOWALEWSKA' || u === 'KOWALEWSKA JOANNA' || u === 'JOANNA' || u === 'MAMA' || u === 'MAMA/1')
+    return 'Joanna Kowalewska';
   if (u === 'JACEK KOWALEWSKI' || u === 'BRAT')
     return 'Jacek Kowalewski';
-  if (u === 'MARCIN KOWALEWSKI' || u === 'MARCIN PIOTR KOWALEWSKI' || u === 'MARCIN P KOWALEWSKI' || u === 'DOM' || u === 'DON')
+  if (u === 'MARCIN PIOTR KOWALEWSKI' || u === 'MARCIN P KOWALEWSKI' || u === 'MARCIN KOWALEWSKI' || u === 'MARCIN MBANK' || u === 'DRZYMAĹY 6/2/6' || u === 'DOM' || u === 'DON')
     return 'Marcin Kowalewski';
 
-  // KOZIOŁ MARCIN (bez telefonu 812) i pozostałe nie zmapowane -> poza rodziną
+  // Priorytet 2: numer telefonu odbiorcy (+48XXXXXXNNN) â€” tylko gdy nazwa nie rozpoznana
+  const phoneMatch = tu.match(/\+48XXXXXX(\d{3})/);
+  const phoneEnding = phoneMatch ? phoneMatch[1] : null;
+  if (phoneEnding === '838') return 'Joanna Kowalewska';
+  if (phoneEnding === '423') return 'Katarzyna Szczerba';
+  if (phoneEnding === '168') return 'Jacek Kowalewski';
+  if (phoneEnding === '088') return 'Marta Miklas';   // 088 -> Marta, chyba ĹĽe Dziubeczek (obsĹ‚uĹĽone wyĹĽej)
+  if (phoneEnding === '033' || phoneEnding === '650') return 'Marta Miklas';
+  if (phoneEnding === '812') return 'Marcin Kowalewski'; // 812 -> Marcin tylko gdy nazwa nie rozpoznana (przelewy wĹ‚asne)
+
+  // KOZIOĹ MARCIN i pozostaĹ‚e osoby/firmy spoza bliskiej rodziny
+  if (u === 'KOZIOĹ MARCIN' || u === 'ROBERT STEINMANN' || u === 'ROBERT' || u === 'ROBERT ERA' || u === 'ROBERT ERA TYTOĹ' || u === 'FRYZJER' || u === 'MOJ' || u === 'MONIKA SLUPSK' || u === 'SĹAWOMIR GRABOWSKI' || u === 'JUSTYNA WYPART')
+    return 'Inne osoby i firmy';
+
   return 'Inne osoby i firmy';
 }
-
 function classifyAndSet(r) {
   const c = classifyRow(r.contractorRaw, r.title, r.amount);
   r.category = c.category;
@@ -463,14 +487,10 @@ function classifyAndSet(r) {
   // Normalizacja osoby (rodzina) — mapuje aliasy i numery telefonów na kanoniczne osoby
   if (typeof normalizePerson === 'function') {
     const np = normalizePerson(r.contractorRaw, r.title);
-    if (np === 'Inne osoby i firmy') {
-      r.familyPerson = '';
-    } else {
-      r.familyPerson = np;
-      if (!c.familyPerson && r.category !== 'Transfer rodzinny') {
-        r.category = 'Transfer rodzinny';
-        r.finalCategory = 'Transfer rodzinny';
-      }
+    r.familyPerson = np;
+    if (np !== 'Inne osoby i firmy' && !c.familyPerson && r.category !== 'Transfer rodzinny') {
+      r.category = 'Transfer rodzinny';
+      r.finalCategory = 'Transfer rodzinny';
     }
   } else {
     r.familyPerson = c.familyPerson || '';
@@ -827,3 +847,4 @@ function downloadFile(filename, content, type) {
 </script>
 </body>
 </html>
+
