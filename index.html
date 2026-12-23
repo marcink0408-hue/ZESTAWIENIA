@@ -447,6 +447,9 @@ function normalizePerson(rawName, title) {
   const u = c.toUpperCase();
   const tu = t.toUpperCase();
 
+  // KOZIOŁ MARCIN nigdy nie należy do Marcina Kowalewskiego — wyłącznie do "Inne osoby i firmy"
+  if (/KOZIOŁ\s*MARCIN|MARCIN\s*KOZIOŁ/.test(u) || /KOZIOŁ\s*MARCIN|MARCIN\s*KOZIOŁ/.test(tu)) return 'Inne osoby i firmy';
+
   // Druga strona przelewu na telefon BLIK: kto wysĹ‚aĹ‚ / komu wysĹ‚ano (tytuĹ‚ "Dla X Od Y")
   if (/OD\s*MIKLAS\s*MARTA|OD\s*MARTA\s*MIKLAS|OD\s*SEBASTIAN\s*MARTA/.test(tu)) return 'Marta Miklas';
   if (/OD\s*MARCIN\s*KOZIOĹ|OD\s*KOZIOĹ\s*MARCIN/.test(tu) || u === 'KOZIOĹ MARCIN') return 'Inne osoby i firmy';
@@ -712,7 +715,7 @@ function renderFamilyTab() {
   const grid = document.getElementById('familyGrid');
   const empty = document.getElementById('familyListEmpty');
   const entries = FAMILY_PERSONS.map(p => ({ name: p, ...familyAggFromRows(getFamilyRows(p)) })).filter(e => e.count > 0);
-  const otherRows = allRows.filter(r => r.familyPerson === 'Inne osoby i firmy');
+  const otherRows = getFamilyRows('Inne osoby i firmy');
   if (otherRows.length) entries.push({ name: 'Inne osoby i firmy', ...familyAggFromRows(otherRows) });
   entries.sort((a, b) => Math.abs(b.bal) - Math.abs(a.bal));
   if (!entries.length) { grid.innerHTML = ''; empty.classList.remove('hidden'); return; }
@@ -729,7 +732,13 @@ function renderFamilyTab() {
   }).join('');
 }
 function getFamilyRows(person) {
-  return allRows.filter(r => r.familyPerson === person);
+  let rows = allRows.filter(r => r.familyPerson === person);
+  // Zakładka "Inne osoby i firmy" wyłącznie transfery (przelewy na telefon/własne do osób spoza 5 głównych),
+  // bez płatności kartą w sklepach i bez operacji Smart Saver.
+  if (person === 'Inne osoby i firmy') {
+    rows = rows.filter(r => r.category === 'Transfer rodzinny' && !r.isSmartSaver && r.finalCategory !== 'Smart Saver');
+  }
+  return rows;
 }
 function showFamilyList() {
   document.getElementById('familyListView').classList.remove('hidden');
