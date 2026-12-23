@@ -447,6 +447,13 @@ function normalizePerson(rawName, title) {
   const u = c.toUpperCase();
   const tu = t.toUpperCase();
 
+  // Normalizacja diakrytyków (ignorowanie polskich znaków) dla odpornego dopasowania adresów/aliasów
+  const sd = (s) => String(s || '').toUpperCase()
+    .replace(/Ą/g,'A').replace(/Ć/g,'C').replace(/Ę/g,'E').replace(/Ł/g,'L')
+    .replace(/Ń/g,'N').replace(/Ó/g,'O').replace(/Ś/g,'S').replace(/Ź/g,'Z').replace(/Ż/g,'Z');
+  const un = sd(u);
+  const unsp = un.replace(/\s+/g, '');
+
   // KOZIOŁ MARCIN nigdy nie należy do Marcina Kowalewskiego — wyłącznie do "Inne osoby i firmy"
   if (/KOZIOŁ\s*MARCIN|MARCIN\s*KOZIOŁ/.test(u) || /KOZIOŁ\s*MARCIN|MARCIN\s*KOZIOŁ/.test(tu)) return 'Inne osoby i firmy';
 
@@ -458,10 +465,11 @@ function normalizePerson(rawName, title) {
   if (u === 'KATARZYNA SZCZERBA' || u === 'SZCZERBA KATARZYNA' || u === 'KATARZYNA H SZCZERBA' || u === 'KOCHANIE' || u === 'DZIUBECZEK' ||
       u === 'SZCZERBA KATARZYNA UL DRZYMAŁY 6/2M6 44-120 PYSKOWICE' ||
       u === 'KATARZYNA SZCZERBA UL. DRZYMAŁY 6/2/6 44-120 PYSKOWICE PL' ||
+      unsp.includes('SZCZERKAKATARZYNAULDRZYMALY6/2M644-120PYSKOWICE') ||
       (/KATARZYNA SZCZERBA/.test(tu) && (/REVOLUT/.test(u) || /CIOR/.test(u))))
     return 'Katarzyna Szczerba';
   if (u === 'MARTA MIKLAS' || u === 'MIKLAS MARTA' || u === 'MIKLAS MARTA DRZYMAŁY 6/2/6 44-120 PYSKOWICE' ||
-      u === 'MARTA NIEMCY' || u === 'MARTA NOWY NUMER' || u === 'MARTUĹš' || u === 'MARTUÂ´S' || u === 'MARTA' || u === 'SEBASTIAN MARTA')
+      u === 'MARTA NIEMCY' || u === 'MARTA NOWY NUMER' || un === 'MARTUS' || u === 'MARTA' || u === 'SEBASTIAN MARTA')
     return 'Marta Miklas';
   if (u === 'JOANNA KOWALEWSKA' || u === 'KOWALEWSKA JOANNA' ||
       u === 'JOANNA KOWALEWSKA UL.STRZELCÓW BYTOMSKICH 3A/1/5 44-120 PYSKOWICE' ||
@@ -744,7 +752,8 @@ function getFamilyRows(person) {
   // Zakładka "Inne osoby i firmy" wyłącznie transfery (przelewy na telefon/własne do osób spoza 5 głównych),
   // bez płatności kartą w sklepach i bez operacji Smart Saver.
   if (person === 'Inne osoby i firmy') {
-    rows = rows.filter(r => r.category === 'Transfer rodzinny' && !r.isSmartSaver && r.finalCategory !== 'Smart Saver');
+    // Wyklucz każdy wiersz przypisany do jednej z 5 głównych osób, niezależnie od rodzaju transakcji.
+    rows = rows.filter(r => r.category === 'Transfer rodzinny' && !r.isSmartSaver && r.finalCategory !== 'Smart Saver' && !FAMILY_PERSONS.includes(r.familyPerson));
   }
   return rows;
 }
