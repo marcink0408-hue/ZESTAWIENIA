@@ -455,11 +455,17 @@ function normalizePerson(rawName, title) {
   if (/OD\s*MARCIN\s*KOZIOĹ|OD\s*KOZIOĹ\s*MARCIN/.test(tu) || u === 'KOZIOĹ MARCIN') return 'Inne osoby i firmy';
 
   // Priorytet 1: dokĹ‚adna nazwa / alias osoby (bezwzglÄ™dny priorytet przed numerem telefonu)
-  if (u === 'KATARZYNA SZCZERBA' || u === 'SZCZERBA KATARZYNA' || u === 'KATARZYNA H SZCZERBA' || u === 'KOCHANIE' || u === 'DZIUBECZEK')
+  if (u === 'KATARZYNA SZCZERBA' || u === 'SZCZERBA KATARZYNA' || u === 'KATARZYNA H SZCZERBA' || u === 'KOCHANIE' || u === 'DZIUBECZEK' ||
+      u === 'SZCZERBA KATARZYNA UL DRZYMAŁY 6/2M6 44-120 PYSKOWICE' ||
+      u === 'KATARZYNA SZCZERBA UL. DRZYMAŁY 6/2/6 44-120 PYSKOWICE PL' ||
+      (/KATARZYNA SZCZERBA/.test(tu) && (/REVOLUT/.test(u) || /CIOR/.test(u))))
     return 'Katarzyna Szczerba';
-  if (u === 'MARTA MIKLAS' || u === 'MIKLAS MARTA' || u === 'MARTA NIEMCY' || u === 'MARTA NOWY NUMER' || u === 'MARTUĹš' || u === 'MARTUÂ´S' || u === 'MARTA' || u === 'SEBASTIAN MARTA')
+  if (u === 'MARTA MIKLAS' || u === 'MIKLAS MARTA' || u === 'MIKLAS MARTA DRZYMAŁY 6/2/6 44-120 PYSKOWICE' ||
+      u === 'MARTA NIEMCY' || u === 'MARTA NOWY NUMER' || u === 'MARTUĹš' || u === 'MARTUÂ´S' || u === 'MARTA' || u === 'SEBASTIAN MARTA')
     return 'Marta Miklas';
-  if (u === 'JOANNA KOWALEWSKA' || u === 'KOWALEWSKA JOANNA' || u === 'JOANNA' || u === 'MAMA' || u === 'MAMA/1')
+  if (u === 'JOANNA KOWALEWSKA' || u === 'KOWALEWSKA JOANNA' ||
+      u === 'JOANNA KOWALEWSKA UL.STRZELCÓW BYTOMSKICH 3A/1/5 44-120 PYSKOWICE' ||
+      u === 'JOANNA' || u === 'MAMA' || u === 'MAMA/1')
     return 'Joanna Kowalewska';
   if (u === 'JACEK KOWALEWSKI' || u === 'BRAT')
     return 'Jacek Kowalewski';
