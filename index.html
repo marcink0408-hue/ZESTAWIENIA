@@ -465,6 +465,8 @@ function normalizePerson(rawName, title) {
     return 'Jacek Kowalewski';
   if (u === 'MARCIN PIOTR KOWALEWSKI' || u === 'MARCIN P KOWALEWSKI' || u === 'MARCIN KOWALEWSKI' || u === 'MARCIN MBANK' || u === 'DRZYMAĹY 6/2/6' || u === 'DOM' || u === 'DON')
     return 'Marcin Kowalewski';
+  // Fryzjer i Moj — przelewy na telefon własne Marcina (również z tytułu "Dla Fryzjer" / "Dla Moj")
+  if (/\bFRYZJER\b/.test(u) || /\bFRYZJER\b/.test(tu) || /\bMOJ\b/.test(u) || /\bMOJ\b/.test(tu)) return 'Marcin Kowalewski';
 
   // Priorytet 2: numer telefonu odbiorcy (+48XXXXXXNNN) â€” tylko gdy nazwa nie rozpoznana
   const phoneMatch = tu.match(/\+48XXXXXX(\d{3})/);
@@ -477,7 +479,7 @@ function normalizePerson(rawName, title) {
   if (phoneEnding === '812') return 'Marcin Kowalewski'; // 812 -> Marcin tylko gdy nazwa nie rozpoznana (przelewy wĹ‚asne)
 
   // KOZIOĹ MARCIN i pozostaĹ‚e osoby/firmy spoza bliskiej rodziny
-  if (u === 'KOZIOĹ MARCIN' || u === 'ROBERT STEINMANN' || u === 'ROBERT' || u === 'ROBERT ERA' || u === 'ROBERT ERA TYTOĹ' || u === 'FRYZJER' || u === 'MOJ' || u === 'MONIKA SLUPSK' || u === 'SĹAWOMIR GRABOWSKI' || u === 'JUSTYNA WYPART')
+  if (u === 'KOZIOĹ MARCIN' || u === 'ROBERT STEINMANN' || u === 'ROBERT' || u === 'ROBERT ERA' || u === 'ROBERT ERA TYTOĹ' || u === 'MONIKA SLUPSK' || u === 'SĹAWOMIR GRABOWSKI' || u === 'JUSTYNA WYPART')
     return 'Inne osoby i firmy';
 
   return 'Inne osoby i firmy';

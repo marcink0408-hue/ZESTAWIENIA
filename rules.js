@@ -54,6 +54,8 @@ const PERMANENT_RULES = {
   'DZIUBECZEK': 'Transfer rodzinny',
   'MAMA/1': 'Transfer rodzinny',
   'JACEK KOWALEWSKI': 'Transfer rodzinny',
+  'FRYZJER': 'Transfer rodzinny',
+  'MOJ': 'Transfer rodzinny',
 
   // Transfer własny (wyłączone z realnych wydatków)
   'KOWALEWSKI MARCIN PIOTR DRZYMAŁY 6/2/6 44-120 PYSKOWICE': 'Transfer własny',
