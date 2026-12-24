@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="pl">
 <head>
   <meta charset="UTF-8" />
@@ -6,9 +6,504 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Zestawienia — Dashboard Wydatków</title>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/11.0.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/11.0.1/firebase-database-compat.js"></script>
   <script src="rules.js" onerror="window.__rulesLoadError=true; document.getElementById('rulesLoadStatus')?.classList.add('bad'); document.getElementById('rulesLoadStatus')?.classList.remove('hidden'); document.getElementById('rulesLoadStatus')?.textContent='BŁĄD ładowania rules.js — reguły mogą nie działać'"></script>
+  <script src="nowe rules uzupelnij.js" onerror="window.__rulesLoadError=true; document.getElementById('rulesLoadStatus')?.classList.add('bad'); document.getElementById('rulesLoadStatus')?.classList.remove('hidden'); document.getElementById('rulesLoadStatus')?.textContent='BŁĄD ładowania reguł uzupełniających — reguły mogą nie działać'"></script>
   <script>
   if (typeof window.PATTERN_RULES === 'undefined') { window.PATTERN_RULES = []; window.PERMANENT_RULES = {}; window.__rulesLoadError = true; }
+  if (typeof window.RULES === 'undefined') { window.RULES = []; window.__rulesLoadError = true; }
+  </script>
+
+  <script>
+  const ZESTAWIENIA_FIREBASE_CONFIG = {
+    apiKey: "AIzaSyCICg5fOxuJ5XM6xjthy-TSWzZiC-JmzLo",
+    authDomain: "marcin-dom.firebaseapp.com",
+    databaseURL: "https://marcin-dom-default-rtdb.europe-west1.firebasedatabase.app",
+    projectId: "marcin-dom",
+    storageBucket: "marcin-dom.firebasestorage.app",
+    messagingSenderId: "249788715020",
+    appId: "1:249788715020:web:b242dc88356c428ffe9e29"
+  };
+  window.ZESTAWIENIA_FB = { app: null, db: null, ready: false, error: null, lastSync: null, syncedCount: 0, status: "idle", errorMessage: null };
+
+  // Aktualizacja widocznego statusu Firebase w nagłówku aplikacji
+  function updateFirebaseStatusUI(kind, message) {
+    const el = document.getElementById('firebaseSyncStatus');
+    if (!el) return;
+    const styles = {
+      initializing:   { text: 'Firebase: inicjalizacja...',                        bg: '#334155', color: '#f1f5f9' },
+      connecting:     { text: 'Firebase: łączenie...',                             bg: '#78350f', color: '#fde68a' },
+      connected:      { text: 'Firebase: OK — połączono',                          bg: '#14532d', color: '#bbf7d0' },
+      disconnected:   { text: 'Firebase: brak połączenia',                         bg: '#7f1d1d', color: '#fecaca' },
+      initError:      { text: 'Firebase: błąd inicjalizacji — ' + (message || ''), bg: '#7f1d1d', color: '#fecaca' },
+      readError:      { text: 'Firebase: błąd odczytu — ' + (message || ''),       bg: '#7f1d1d', color: '#fecaca' },
+      writeError:     { text: 'Firebase: błąd zapisu — ' + (message || ''),        bg: '#7f1d1d', color: '#fecaca' },
+      syncing:        { text: 'Firebase: synchronizacja...',                       bg: '#78350f', color: '#fde68a' },
+      synced:         { text: 'Firebase: OK — zsynchronizowano',                   bg: '#14532d', color: '#bbf7d0' },
+      syncError:      { text: 'Firebase: błąd synchronizacji — ' + (message || ''),bg: '#7f1d1d', color: '#fecaca' },
+    };
+    const s = styles[kind] || styles.initializing;
+    el.textContent = s.text;
+    el.style.background = s.bg;
+    el.style.color = s.color;
+    console.log(`[ZESTAWIENIA] Firebase status: ${kind} — ${message || ''}`);
+  }
+
+  ZESTAWIENIA_FB.init = function() {
+    try {
+      if (typeof firebase === 'undefined') {
+        this.error = "Firebase SDK nie załadowany";
+        this.status = "error";
+        this.errorMessage = this.error;
+        updateFirebaseStatusUI('initError', this.error);
+        return false;
+      }
+      this.app = firebase.initializeApp(ZESTAWIENIA_FIREBASE_CONFIG, "zestawieniaApp");
+      this.db = firebase.database(this.app);
+      this.ready = true;
+      this.status = "initializing";
+      updateFirebaseStatusUI('connecting');
+
+      // Nasłuchiwanie na rzeczywisty stan połączenia z Realtime Database
+      const connectedRef = this.db.ref(".info/connected");
+      connectedRef.on("value", (snap) => {
+        const connected = snap.val() === true;
+        if (connected) {
+          this.status = "connected";
+          updateFirebaseStatusUI('connected');
+          const btnEl = document.getElementById('btnVerifySync');
+          if (btnEl) btnEl.style.display = 'inline-block';
+          // Automatyczne wczytanie istniejących danych z Firebase (READ-ONLY)
+          if (typeof loadTransactionsFromFirebase === 'function') {
+            loadTransactionsFromFirebase();
+          }
+        } else {
+          this.status = "disconnected";
+          updateFirebaseStatusUI('disconnected');
+          const btnEl2 = document.getElementById('btnVerifySync');
+          if (btnEl2) btnEl2.style.display = 'none';
+        }
+      });
+
+      console.log("[ZESTAWIENIA] Firebase zainicjalizowany");
+      return true;
+    } catch (e) {
+      this.error = e;
+      this.status = "error";
+      this.errorMessage = e?.message || String(e);
+      console.error("[ZESTAWIENIA] Błąd Firebase:", this.errorMessage);
+      updateFirebaseStatusUI('initError', this.errorMessage);
+      return false;
+    }
+  };
+
+  ZESTAWIENIA_FB.ref = function(path) {
+    if (!this.ready) return null;
+    return this.db.ref("notatnik_mamy/bank_data/" + path);
+  };
+
+  // Deterministyczny, bezpieczny identyfikator Firebase (SHA-256 hash)
+  // Unika znaków niedozwolonych w kluczach RTDB: . # $ / [ ]
+  async function hashKey(text) {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+    const arr = Array.from(new Uint8Array(buf));
+    return arr.map(b => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  // Wspólna funkcja generowania bezpiecznego klucza Firebase dla dowolnego tekstu
+  async function toSafeFirebaseKey(value) {
+    return await hashKey(String(value));
+  }
+
+  // Generuje deterministyczny, bezpieczny identyfikator Firebase dla transakcji.
+  // Uwzględnia wystarczającą liczbę pól aby odróżniać różne rekordy:
+  // datę, kwotę, kierunek, kontrahenta, tytuł, referencję transakcji i plik źródłowy.
+  // Dla identycznych rekordów (wszystkie pola tak samo) dodaje indeks wystąpienia.
+  ZESTAWIENIA_FB.generateFirebaseId = async function(t, occurrenceIndex = 0) {
+    const dateISO = t.date ? t.date.toISOString() : '';
+    const amount = String(t.amount || 0);
+    const direction = (t.amount || 0) >= 0 ? 'IN' : 'OUT';
+    const contractor = String(t.contractorCanon || t.contractor || '').trim();
+    const title = String(t.title || '').trim();
+    const txRef = String(t.transactionId || '').trim();
+    const sourceFile = String(t.source || '').trim();
+
+    const base = `${dateISO}|${amount}|${direction}|${contractor}|${title}|${txRef}|${sourceFile}`;
+    const baseHash = await hashKey(base);
+
+    if (occurrenceIndex > 0) {
+      return baseHash + '_' + occurrenceIndex;
+    }
+    return baseHash;
+  };
+
+  ZESTAWIENIA_FB.syncTransactions = async function(transactions, bankName) {
+    if (!this.ready) return { success: false, error: "Firebase niegotowy" };
+    this.status = "syncing"; this.errorMessage = null;
+    updateFirebaseStatusUI('syncing');
+
+    const results = {
+      success: true,
+      newCount: 0,
+      updateCount: 0,
+      skipCount: 0,
+      errorCount: 0,
+      collisionCount: 0,
+      localCount: transactions.length,
+      uniqueLocalCount: 0,
+      errors: [],
+      collisions: [],
+      syncedKeys: [],
+      failedKeys: []
+    };
+
+    try {
+      const safeBankName = "MIXED";
+      const txRef = this.ref("transactions/" + safeBankName);
+      let existing;
+      try {
+        const existingSnap = await txRef.once("value");
+        existing = existingSnap.val() || {};
+      } catch (e) {
+        this.status = "error"; this.errorMessage = e?.message || String(e);
+        updateFirebaseStatusUI('readError', this.errorMessage);
+        return { success: false, error: this.errorMessage };
+      }
+
+      // Indeks istniejących rekordów po polu signature (aby zachować istniejące klucze Firebase)
+      const existingBySignature = new Map();
+      for (const [key, rec] of Object.entries(existing || {})) {
+        if (rec && rec.signature) {
+          if (!existingBySignature.has(rec.signature)) {
+            existingBySignature.set(rec.signature, key);
+          }
+        }
+      }
+
+      const assignedExistingKeys = new Set();
+
+      // Oblicz bazowe ID dla wszystkich transakcji i zlicz wystąpienia
+      const txWithBaseId = [];
+      const baseIdOccurrences = new Map();
+
+      for (const t of transactions) {
+        try {
+          const baseId = await this.generateFirebaseId(t, 0);
+          txWithBaseId.push({ t, baseId });
+          baseIdOccurrences.set(baseId, (baseIdOccurrences.get(baseId) || 0) + 1);
+        } catch (e) {
+          results.errorCount++;
+          results.success = false;
+          results.errors.push({
+            signature: t.signature || 'BRAK',
+            contractor: t.contractorCanon || 'BRAK',
+            title: t.title || 'BRAK',
+            amount: t.amount || 0,
+            date: t.dateRaw || 'BRAK',
+            error: e?.message || String(e)
+          });
+        }
+      }
+
+      results.uniqueLocalCount = baseIdOccurrences.size;
+
+      // Przydziel końcowe safeId z indeksem wystąpienia dla duplikatów
+      const occurrenceCounter = new Map();
+      const txWithSafeId = [];
+
+      for (const { t, baseId } of txWithBaseId) {
+        const idx = occurrenceCounter.get(baseId) || 0;
+        occurrenceCounter.set(baseId, idx + 1);
+
+        let safeId;
+
+        // Zachowaj istniejący klucz Firebase jeśli rekord już tam jest (po signature)
+        const sig = t.signature || '';
+        const existingKey = existingBySignature.get(sig);
+        if (existingKey && !assignedExistingKeys.has(existingKey)) {
+          safeId = existingKey;
+          assignedExistingKeys.add(existingKey);
+        } else if (baseIdOccurrences.get(baseId) > 1) {
+          safeId = `${baseId}_${idx}`;
+        } else {
+          safeId = baseId;
+        }
+
+        txWithSafeId.push({ t, safeId, baseId, occurrenceIndex: idx });
+      }
+
+      const toSet = {}, toUpdate = {};
+
+      for (const { t, safeId } of txWithSafeId) {
+        const record = {
+          id: safeId,
+          bank: safeBankName,
+          date: t.dateRaw || "",
+          dateISO: t.date ? t.date.toISOString() : "",
+          month: t.month || "",
+          contractor: t.contractor || "",
+          contractorRaw: t.contractorRaw || "",
+          contractorCanon: t.contractorCanon || "",
+          title: t.title || "",
+          amount: t.amount || 0,
+          currency: t.currency || 'PLN',
+          category: t.category || "",
+          finalCategory: t.finalCategory || t.category || "",
+          isSmartSaver: t.isSmartSaver || false,
+          familyPerson: t.familyPerson || "",
+          mapped: t.mapped || false,
+          source: t.source || "",
+          sourceFile: t.source || "",
+          signature: t.signature || "",
+          transactionId: t.transactionId || "",
+          signatureType: t.signatureType || 'SIG',
+          createdAt: t.createdAt || new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        };
+
+        if (existing[safeId]) {
+          if (JSON.stringify(existing[safeId]) !== JSON.stringify(record)) {
+            toUpdate[safeId] = record;
+            results.updateCount++;
+          } else {
+            results.skipCount++;
+          }
+        } else {
+          toSet[safeId] = record;
+          results.newCount++;
+          results.syncedKeys.push(safeId);
+        }
+      }
+
+      const writeBatch = (obj, label) => {
+        const keys = Object.keys(obj);
+        const batches = [];
+        for (let i = 0; i < keys.length; i += 200) {
+          batches.push(keys.slice(i, i + 200));
+        }
+        return batches.reduce((promise, batchKeys) => {
+          return promise.then(() => {
+            const batchObj = {};
+            batchKeys.forEach(k => { batchObj[k] = obj[k]; });
+            return txRef.update(batchObj).then(() => {
+              console.log(`[ZESTAWIENIA] Zapisano partię ${label}: ${batchKeys.length} rekordów`);
+            });
+          });
+        }, Promise.resolve());
+      };
+
+      try {
+        await writeBatch(toSet, "nowe");
+        await writeBatch(toUpdate, "aktualizacje");
+      } catch (e) {
+        this.status = "error"; this.errorMessage = e?.message || String(e);
+        updateFirebaseStatusUI('writeError', this.errorMessage);
+        results.success = false;
+        return results;
+      }
+
+      try {
+        const verifySnap = await txRef.once("value");
+        const verifyData = verifySnap.val() || {};
+        const missingKeys = results.syncedKeys.filter(k => !verifyData[k]);
+        if (missingKeys.length > 0) {
+          results.success = false;
+          results.errorCount += missingKeys.length;
+          missingKeys.forEach(k => {
+            results.failedKeys.push(k);
+            results.errors.push({
+              firebaseKey: k,
+              error: "Rekord nie został potwierdzony po zapisie w Firebase"
+            });
+          });
+        }
+      } catch (e) {
+        console.warn("[ZESTAWIENIA] Nie można zweryfikować zapisu:", e.message);
+      }
+
+      this.status = results.success ? "synced" : "error";
+      updateFirebaseStatusUI(results.success ? 'synced' : 'syncError');
+
+      console.log(`[ZESTAWIENIA] Sync: ${results.newCount} nowych, ${results.updateCount} zaktualizowanych, ${results.skipCount} pominiętych, ${results.collisionCount} kolizji, ${results.errorCount} błędów`);
+      return results;
+    } catch (e) {
+      this.status = "error"; this.errorMessage = e?.message || String(e);
+      updateFirebaseStatusUI('syncError', this.errorMessage);
+      console.error("[ZESTAWIENIA] Błąd sync transakcji:", this.errorMessage);
+      return { success: false, error: this.errorMessage };
+    }
+  };
+
+  // Weryfikacja kompletności synchronizacji: porównuje lokalne transakcje z Firebase
+  ZESTAWIENIA_FB.verifySync = async function(localTransactions, bankName) {
+    if (!this.ready) return { success: false, error: "Firebase niegotowy" };
+    try {
+      const safeBankName = "MIXED";
+      const txRef = this.ref("transactions/" + safeBankName);
+      const snap = await txRef.once("value");
+      const firebaseData = snap.val() || {};
+
+      const firebaseKeys = Object.keys(firebaseData);
+      const localCount = localTransactions.length;
+      const firebaseCount = firebaseKeys.length;
+
+      // Generuj ID dla wszystkich lokalnych transakcji (tak samo jak w syncTransactions)
+      const txWithBaseId = [];
+      const baseIdOccurrences = new Map();
+
+      for (const t of localTransactions) {
+        const baseId = await this.generateFirebaseId(t, 0);
+        txWithBaseId.push({ t, baseId });
+        baseIdOccurrences.set(baseId, (baseIdOccurrences.get(baseId) || 0) + 1);
+      }
+
+      const occurrenceCounter = new Map();
+      const localBySafeId = new Map();
+
+      for (const { t, baseId } of txWithBaseId) {
+        const idx = occurrenceCounter.get(baseId) || 0;
+        occurrenceCounter.set(baseId, idx + 1);
+        const safeId = baseIdOccurrences.get(baseId) > 1 ? `${baseId}_${idx}` : baseId;
+        localBySafeId.set(safeId, t);
+      }
+
+      const missingFromFirebase = [];
+      const presentInFirebase = [];
+      const mismatchedData = [];
+
+      for (const [safeId, t] of localBySafeId.entries()) {
+        if (firebaseData[safeId]) {
+          presentInFirebase.push({ safeId, local: t, firebase: firebaseData[safeId] });
+          const fbRec = firebaseData[safeId];
+          const sameAmount = Math.abs((fbRec.amount || 0) - (t.amount || 0)) < 0.01;
+          const sameTitle = (fbRec.title || '') === (t.title || '');
+          const sameContractor = (fbRec.contractorCanon || '') === (t.contractorCanon || '');
+          const sameDate = (fbRec.dateISO || '') === (t.date ? t.date.toISOString() : '');
+          if (!(sameAmount && sameTitle && sameContractor && sameDate)) {
+            mismatchedData.push({ safeId, local: t, firebase: fbRec });
+          }
+        } else {
+          missingFromFirebase.push({ safeId, local: t });
+        }
+      }
+
+      const extraInFirebase = firebaseKeys.filter(k => !localBySafeId.has(k));
+
+      const complete = missingFromFirebase.length === 0 && mismatchedData.length === 0;
+
+      return {
+        success: complete,
+        localCount,
+        firebaseCount,
+        uniqueLocalCount: localBySafeId.size,
+        missingFromFirebaseCount: missingFromFirebase.length,
+        presentInFirebaseCount: presentInFirebase.length,
+        mismatchedCount: mismatchedData.length,
+        extraInFirebaseCount: extraInFirebase.length,
+        missingFromFirebase,
+        mismatchedData,
+        extraInFirebaseKeys: extraInFirebase,
+        complete
+      };
+    } catch (e) {
+      return { success: false, error: e?.message || String(e) };
+    }
+  };
+
+  ZESTAWIENIA_FB.syncRulesAndContractors = async function(permanentRules, patternRules, contractors) {
+    if (!this.ready) return { success: false, error: "Firebase niegotowy" };
+    this.status = "syncing"; this.errorMessage = null;
+    updateFirebaseStatusUI('syncing');
+    try {
+      // Permanent rules: bezpieczne klucze, oryginalne nazwy jako wartości pól
+      if (permanentRules && typeof permanentRules === 'object') {
+        const safePermanent = {};
+        for (const [key, value] of Object.entries(permanentRules)) {
+          const safeId = await toSafeFirebaseKey(key);
+          safePermanent[safeId] = { key, value, source: 'PERMANENT_RULES' };
+        }
+        try {
+          await this.ref("rules/permanent").set(safePermanent);
+        } catch (e) {
+          this.status = "error"; this.errorMessage = e?.message || String(e);
+          updateFirebaseStatusUI('writeError', this.errorMessage);
+          return { success: false, error: this.errorMessage };
+        }
+      }
+      // Pattern rules: bezpieczne klucze, oryginalne obiekty jako wartości
+      if (patternRules && Array.isArray(patternRules)) {
+        const safePattern = {};
+        for (const rule of patternRules) {
+          const safeId = await toSafeFirebaseKey(rule.id || JSON.stringify(rule));
+          safePattern[safeId] = rule;
+        }
+        try {
+          await this.ref("rules/pattern").set(safePattern);
+        } catch (e) {
+          this.status = "error"; this.errorMessage = e?.message || String(e);
+          updateFirebaseStatusUI('writeError', this.errorMessage);
+          return { success: false, error: this.errorMessage };
+        }
+      }
+      // Contractors: bezpieczne klucze, oryginalne nazwy jako pole 'name' w wartości
+      if (contractors && Array.isArray(contractors)) {
+        const safeContractors = {};
+        for (const c of contractors) {
+          const safeId = await toSafeFirebaseKey(c.name);
+          safeContractors[safeId] = c;
+        }
+        try {
+          await this.ref("contractors").set(safeContractors);
+        } catch (e) {
+          this.status = "error"; this.errorMessage = e?.message || String(e);
+          updateFirebaseStatusUI('writeError', this.errorMessage);
+          return { success: false, error: this.errorMessage };
+        }
+      }
+      console.log("[ZESTAWIENIA] Reguły i kontrahenci zsynchronizowani");
+      this.status = "synced";
+      updateFirebaseStatusUI('synced');
+      return { success: true };
+    } catch (e) { this.status = "error"; this.errorMessage = e?.message || String(e); updateFirebaseStatusUI('syncError', this.errorMessage); console.error("[ZESTAWIENIA] Błąd sync reguł:", this.errorMessage); return { success: false, error: this.errorMessage }; }
+  };
+  ZESTAWIENIA_FB.syncAggregates = async function(aggregates) {
+    if (!this.ready) return { success: false, error: "Firebase niegotowy" };
+    this.status = "syncing"; this.errorMessage = null;
+    updateFirebaseStatusUI('syncing');
+    try {
+      const safeAggregates = { ...aggregates };
+      // Bezpieczne klucze dla kategorii - oryginalna nazwa jako pole 'category' w wartości
+      if (aggregates.categories && typeof aggregates.categories === 'object') {
+        const safeCategories = {};
+        for (const [cat, val] of Object.entries(aggregates.categories)) {
+          const safeId = await toSafeFirebaseKey(cat);
+          safeCategories[safeId] = { category: cat, value: val };
+        }
+        safeAggregates.categories = safeCategories;
+      }
+      // Bezpieczne klucze dla rodzin - oryginalna nazwa osoby jako pole 'person' w wartości
+      if (aggregates.family && typeof aggregates.family === 'object') {
+        const safeFamily = {};
+        for (const [person, val] of Object.entries(aggregates.family)) {
+          const safeId = await toSafeFirebaseKey(person);
+          safeFamily[safeId] = { person, value: val };
+        }
+        safeAggregates.family = safeFamily;
+      }
+      try {
+        await this.ref("summaries").set(safeAggregates);
+      } catch (e) {
+        this.status = "error"; this.errorMessage = e?.message || String(e);
+        updateFirebaseStatusUI('writeError', this.errorMessage);
+        return { success: false, error: this.errorMessage };
+      }
+      console.log("[ZESTAWIENIA] Agregaty zsynchronizowane");
+      this.status = "synced";
+      updateFirebaseStatusUI('synced');
+      return { success: true };
+    } catch (e) { this.status = "error"; this.errorMessage = e?.message || String(e); updateFirebaseStatusUI('syncError', this.errorMessage); console.error("[ZESTAWIENIA] Błąd sync agregatów:", this.errorMessage); return { success: false, error: this.errorMessage }; }
+  };
   </script>
   <style>
     :root { --bg: #0f172a; --card: #1e293b; --border: #334155; --text: #f1f5f9; --muted: #94a3b8; --accent: #38bdf8; --green: #4ade80; --red: #f87171; --yellow: #facc15; --purple: #a78bfa; }
@@ -91,6 +586,8 @@
   <h1>💰 Zestawienia</h1>
   <span class="app-sub">· Dashboard wydatków · Audyt i nieprzypisani · Ekstraktor rules.js</span>
   <div id="rulesLoadStatus" class="hidden">BŁĄD ładowania rules.js — reguły mogą nie działać poprawnie</div>
+  <div id="firebaseSyncStatus" class="status-chip" style="margin-left:auto; padding:4px 10px; border-radius:6px; background:#334155; color:#f1f5f9; border:1px solid #475569; font-size:0.75rem;">Firebase: inicjalizacja...</div>
+<button id="btnVerifySync" class="btn btn-sm btn-secondary" onclick="verifySyncNow()" style="margin-left:8px; display:none;">Weryfikuj synchronizację</button>
 </header>
 <p class="sub">Wszystkie obliczenia działają lokalnie w przeglądarce. Wgraj eksporty CSV z ING (np. <code>ING_DO_KONCA_2024.csv</code>, <code>ING_OD_2025.csv</code>) — jeden plik lub wiele naraz. Pliki są scalane, a duplikaty usuwane po sygnaturze transakcji.</p>
 <div id="diagnosticBox" class="diagnostic bad"></div>
@@ -102,6 +599,16 @@
     <div id="loadedFiles" style="margin-top:6px;"></div>
   </div>
 </div>
+
+<!-- ==================== RAPORT IMPORTU ==================== -->
+<div id="importReport" class="diagnostic warn hidden" style="margin-bottom:14px;">
+  <h4 style="margin:0 0 8px 0; font-size:0.9rem;">📊 Raport importu CSV</h4>
+  <div id="importReportSummary" style="font-size:0.85rem; margin-bottom:8px;"></div>
+  <div id="importReportDetails" style="font-size:0.8rem; max-height:200px; overflow-y:auto; background:#0f172a; padding:10px; border-radius:6px; border:1px solid #334155;"></div>
+  <div id="importReportResolution" style="margin-top:8px;"></div>
+  <button class="btn btn-sm btn-secondary" onclick="document.getElementById('importReport').classList.add('hidden')" style="margin-top:8px;">Zamknij raport</button>
+</div>
+
 <div class="tabs">
   <button class="tab active" onclick="openTab('dashboard', this)">Dashboard</button>
   <button class="tab" onclick="openTab('family', this)">Transfer rodzinny</button>
@@ -311,6 +818,148 @@ function formatPLN(num) {
   return num.toLocaleString('pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' zł';
 }
 
+// ==================== NORMALIZACJA DLA DEDUPLIKACJI ====================
+
+// Normalizacja tekstu: usuwa polskie znaki, zamienia na wielkie litery,
+// usuwa nadmiarowe spacje i interpunkcję, normalizuje różne zapisy.
+function normalizeText(s) {
+  if (s == null) return '';
+  return String(s)
+    .toUpperCase()
+    .replace(/Ą/g, 'A').replace(/Ć/g, 'C').replace(/Ę/g, 'E').replace(/Ł/g, 'L')
+    .replace(/Ń/g, 'N').replace(/Ó/g, 'O').replace(/Ś/g, 'S').replace(/Ź/g, 'Z').replace(/Ż/g, 'Z')
+    .replace(/[.,\/#!$%\^&\*;:{}=\-_`~()]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+// Normalizacja kwoty: usuwa spacje, walutę, zamienia przecinek na kropkę,
+// zwraca string z dwoma miejscami po przecinku dla stabilnego porównania.
+function normalizeAmount(raw) {
+  if (raw == null) return 'BRAK';
+  const v = parseFloat(String(raw).replace(/\s+/g, '').replace(/PLN|EUR|USD/gi, '').replace(',', '.'));
+  if (!Number.isFinite(v)) return 'BRAK';
+  return v.toFixed(2);
+}
+
+// Normalizacja daty: konwertuje różne formaty na YYYY-MM-DD (UTC).
+function normalizeDate(raw) {
+  if (!raw) return 'BRAK';
+  const s = String(raw).trim();
+  if (!s || s.toUpperCase() === 'BRAK') return 'BRAK';
+  // YYYY-MM-DD
+  let m = s.match(/^(\d{4})[.\/-](\d{2})[.\/-](\d{2})$/);
+  if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+  // DD.MM.YYYY / DD-MM-YYYY / DD/MM/YYYY
+  m = s.match(/^(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{4})$/);
+  if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+  return 'BRAK';
+}
+
+// Konwertuje dowolny rekord (CSV lub Firebase) do wspólnego modelu kanonicznego
+// używanego wyłącznie do porównania deduplikacji. Nie zmienia oryginalnego rekordu.
+function toCanonicalRecord(record) {
+  if (!record) return null;
+
+  // transactionId: preferuj pole transactionId, potem _transactionId
+  const txId = record.transactionId || record._transactionId || '';
+
+  // bank: preferuj pole bank, potem source, potem _firebaseBank
+  const bank = record.bank || record.source || record._firebaseBank || 'UNKNOWN';
+
+  // dateTx: data operacji
+  const dateTx = normalizeDate(record.dateRaw || record.dateTx || record.date || '');
+
+  // dateBook: data księgowania
+  const dateBook = normalizeDate(record.dateBook || record.date || '');
+
+  // contractor: znormalizowana nazwa kontrahenta
+  const contractor = normalizeText(record.contractor || record.contractorRaw || '');
+
+  // title: znormalizowany tytuł
+  const title = normalizeText(record.title || record.transactionTitle || '');
+
+  // amount: znormalizowana kwota ze znakiem
+  const amount = normalizeAmount(record.amount);
+
+  // currency: waluta, domyślnie PLN
+  const currency = (record.currency || 'PLN').toUpperCase();
+
+  return {
+    txId,
+    bank,
+    dateTx,
+    dateBook,
+    contractor,
+    title,
+    amount,
+    currency,
+  };
+}
+
+// Generuje sygnaturę transakcji dla dedukplikacji na podstawie kanonicznego modelu.
+// Poziom A: TXID z bankiem (jeśli dostępny stabilny identyfikator bankowy)
+// Poziom B: SIG z polami danych (bez nazwy pliku, bez ścieżki importu)
+function generateSignature(record) {
+  const canon = toCanonicalRecord(record);
+
+  // Poziom A: TXID
+  if (canon.txId) {
+    return { type: 'TXID', value: `TXID:${canon.bank}|${canon.txId}` };
+  }
+
+  // Poziom B: SIG (sygnatura zastępcza bez nazwy pliku, bez ścieżki importu)
+  return {
+    type: 'SIG',
+    value: `SIG:${canon.dateTx}|${canon.dateBook}|${canon.contractor}|${canon.title}|${canon.amount}|${canon.currency}`
+  };
+}
+
+// Porównuje dwa rekordy i zwraca wynik: IDENTICAL | NEW | AMBIGUOUS
+// IDENTICAL = pewny duplikat (ten sam TXID lub identyczna sygnatura SIG)
+// NEW = nowa transakcja (brak dopasowania)
+// AMBIGUOUS = nie można jednoznacznie ustalić tożsamości (wiele kandydatów lub częściowe dopasowanie)
+function compareTransactions(existingRows, candidate) {
+  const candSig = generateSignature(candidate);
+
+  // Poziom A: TXID
+  if (candSig.type === 'TXID' && candidate.transactionId) {
+    for (const r of existingRows) {
+      const rCanon = toCanonicalRecord(r);
+      if (rCanon.txId && rCanon.txId === candidate.transactionId) {
+        if (rCanon.bank === candSig.value.split('|')[0].replace('TXID:', '')) {
+          return { result: 'IDENTICAL', matchedRecord: r, reason: `Ten sam identyfikator bankowy ${candidate.transactionId} w tym samym banku (${rCanon.bank})` };
+        }
+      }
+    }
+    return { result: 'NEW', matchedRecord: null, reason: 'Nowy identyfikator bankowy' };
+  }
+
+  // Poziom B: SIG (sygnatura zastępcza bez nazwy pliku)
+  const sigValue = candSig.value;
+  const matches = [];
+  for (const r of existingRows) {
+    const rSig = generateSignature(r);
+    if (rSig.value === sigValue) {
+      matches.push(r);
+    }
+  }
+
+  if (matches.length === 0) {
+    return { result: 'NEW', matchedRecord: null, reason: 'Brak dopasowania sygnatury' };
+  }
+  if (matches.length === 1) {
+    return { result: 'IDENTICAL', matchedRecord: matches[0], reason: 'Identyczna sygnatura polowań' };
+  }
+  // Więcej niż jeden kandydat → AMBIGUOUS
+  return {
+    result: 'AMBIGUOUS',
+    matchedRecord: matches[0],
+    reason: `Znaleziono ${matches.length} kandydatów z identyczną sygnaturą — nie można jednoznacznie ustalić tożsamości`,
+    candidates: matches
+  };
+}
+
 // ==================== PARSOWANIE CSV (ING) ====================
 function parseCsv(text, fileName) {
   const lines = text.split(/\r?\n/).filter(l => l.trim().length > 0);
@@ -347,16 +996,34 @@ function parseCsv(text, fileName) {
     const d = date || new Date(NaN);
     const month = monthKey(d);
 
-    // Sygnatura deduplikacji: numer transakcji (kol. 8) lub data+kontrahent+tytuł+kwota
-    const txNr = cols[7] ? cols[7].replace(/['\s]/g, '') : '';
-    const signature = txNr || `${dateUsed}|${contractor}|${title}|${amount}`;
+    // Identyfikator bankowy: "Nr transakcji" z kolumny 8 (jeśli dostępny)
+    const txNrCol = cols[7] ? cols[7].replace(/['\s]/g, '') : '';
+    const iTxId = headers.findIndex(h => h.toLowerCase().includes('nr transakcji') || h.toLowerCase().includes('transaction id') || h.toLowerCase().includes('reference'));
+    const transactionId = (iTxId >= 0 && cols[iTxId]) ? String(cols[iTxId]).replace(/['\s]/g, '') : txNrCol;
+
+    // Generuj sygnaturę używając nowej funkcji (bez nazwy pliku w sygnaturze SIG)
+    const sig = generateSignature({
+      transactionId,
+      dateRaw: dateUsed,
+      dateBook: dateBookRaw,
+      contractor: contractor.trim(),
+      contractorRaw: contractor.trim(),
+      title: title.trim(),
+      amount,
+      bank: fileName,
+      currency: 'PLN'
+    });
+
+    const signature = sig.value;
+    const signatureType = sig.type;
 
     rows.push({
       date, dateRaw: dateUsed, dateBook: dateBookRaw, month,
       contractor: contractor.trim(), contractorRaw: contractor.trim(),
       contractorCanon: canonicalContractor(contractor, title),
       title: title.trim(), amount, category: '', finalCategory: '', isSmartSaver: false, familyPerson: '', mapped: false,
-      source: fileName, signature
+      source: fileName, signature, transactionId, signatureType,
+      _importSource: fileName,
     });
   }
   return { rows, info: { name: fileName, rows: rows.length, noDateCount } };
@@ -410,9 +1077,23 @@ function classifyRow(contractorRaw, title, amount) {
 // ==================== WCZYTYWANIE PLIKI ====================
 function handleFiles(fileList) {
   if (!fileList || !fileList.length) return;
+
+  // ZABEZPIECZENIE: nie zezwalaj na import, jeśli baza Firebase nie została wczytana
+  // i nie można bezpiecznie porównać transakcji z istniejącą bazą
+  if (!__firebaseLoaded && __firebaseRecordCount === 0 && allRows.length === 0) {
+    const statusEl = document.getElementById('firebaseSyncStatus');
+    if (statusEl) {
+      statusEl.textContent = "IMPORT ZABLOKOWANY — baza Firebase nie została wczytana";
+      statusEl.style.background = "#7f1d1d";
+      statusEl.style.color = "#fecaca";
+    }
+    alert("Import zablokowany: nie można bezpiecznie porównać transakcji z istniejącą bazą Firebase. Poczekaj na wczytanie danych z Firebase.");
+    return;
+  }
+
   const files = Array.from(fileList);
   let pending = files.length;
-  let anyOk = false;
+
   files.forEach(file => {
     const reader = new FileReader();
     reader.onload = function (e) {
@@ -427,15 +1108,84 @@ function handleFiles(fileList) {
         encodingUsed = 'Windows-1250';
       }
       const res = parseCsv(text, file.name);
-      // deduplikacja względem już wczytanych (po sygnaturze)
-      const existingSigs = new Set(allRows.map(r => r.signature));
-      const added = res.rows.filter(r => !existingSigs.has(r.signature));
-      added.forEach(r => { r.category = ''; r.mapped = false; classifyAndSet(r); allRows.push(r); });
-      anyOk = true;
+
+      // Liczba rekordów w modelu lokalnym PRZED importem
+      const localCountBefore = allRows.length;
+
+      // --- BEZPIECZNA DEDUPLIKACJA z trzema wynikami: IDENTICAL | NEW | AMBIGUOUS ---
+      const importReport = {
+        fileName: file.name,
+        totalRows: res.rows.length,
+        firebaseRecords: __firebaseRecordCount,
+        localRecordsBefore: localCountBefore,
+        newTransactions: 0,
+        existingTransactions: 0,
+        ambiguousTransactions: 0,
+        errorRows: 0,
+        duplicateSignatures: [],
+        newSignatures: [],
+        ambiguousList: [],
+        resolutionList: [],
+      };
+
+      const added = [];
+      const duplicates = [];
+      const ambiguous = [];
+      const errors = [];
+
+      // Porównaj każdy wiersz z pliku z istniejącymi transakcjami w allRows
+      res.rows.forEach((r, rowIdx) => {
+        // Brak kluczowych danych = błędny rekord
+        if (!r.title && !r.contractor && r.amount === null) {
+          errors.push(r);
+          importReport.errorRows++;
+          return;
+        }
+
+        const comparison = compareTransactions(allRows, r);
+
+        if (comparison.result === 'IDENTICAL') {
+          // Pewny duplikat - nie dodawaj, nie nadpisuj, nie zmieniaj kategorii ani metadanych
+          duplicates.push(r);
+          importReport.existingTransactions++;
+          importReport.duplicateSignatures.push(r.signature);
+        } else if (comparison.result === 'AMBIGUOUS') {
+          // Nie można jednoznacznie ustalić tożsamości - oznacz, nie dodawaj automatycznie
+          ambiguous.push({ row: r, rowIdx, reason: comparison.reason, candidates: comparison.candidates || [] });
+          importReport.ambiguousTransactions++;
+          importReport.ambiguousList.push({ row: r, reason: comparison.reason });
+        } else {
+          // NOWA transakcja - dodaj do modelu
+          added.push(r);
+          importReport.newTransactions++;
+          importReport.newSignatures.push(r.signature);
+        }
+      });
+
+      // Dodaj nowe transakcje do modelu lokalnego (zachowuj kategorie i metadane istniejących rekordów)
+      added.forEach(r => {
+        r.category = ''; r.mapped = false;
+        classifyAndSet(r);
+        allRows.push(r);
+      });
+
+      // Liczba rekordów w modelu lokalnym PO imporcie
+      const localCountAfter = allRows.length;
+
+      // Zapisz raport importu do zmiennej globalnej (dostępny dla UI)
+      importReport.localRecordsAfter = localCountAfter;
+      if (!window.__importReports) window.__importReports = [];
+      window.__importReports.push(importReport);
+      window.__lastImportReport = importReport;
+
+      // Pokaż tagi plików
       document.getElementById('loadedFiles').insertAdjacentHTML('beforeend',
         `<span class="file-tag" title="${escHtml(file.name)}">${escHtml(file.name)}</span> `);
       pending--;
-      if (pending === 0) finishLoad();
+      if (pending === 0) {
+        finishLoad();
+        showImportReportSummary();
+      }
     };
     reader.onerror = () => { pending--; if (pending === 0) finishLoad(); };
     reader.readAsArrayBuffer(file);
@@ -521,6 +1271,170 @@ function finishLoad() {
   renderAll();
   renderAuditTab();
   renderExtractor();
+  autoSyncAfterImport();
+}
+
+async function autoSyncAfterImport() {
+  if (!allRows.length || !window.ZESTAWIENIA_FB?.ready) return;
+  const statusEl = document.getElementById('firebaseSyncStatus');
+  const banks = [...new Set(allRows.map(r => r.source || "ING"))];
+  const bankName = banks.length === 1 ? banks[0] : "MIXED";
+  try {
+    statusEl.textContent = "Firebase: synchronizacja...";
+    statusEl.style.background = "#78350f";
+    statusEl.style.color = "#fde68a";
+
+    let txOk = false, rulesOk = false, aggOk = false;
+    let txMsg = "", rulesMsg = "", aggMsg = "";
+
+    // 1. Synchronizacja transakcji
+    const result = await window.ZESTAWIENIA_FB.syncTransactions(allRows, bankName);
+    txOk = result.success && result.errorCount === 0 && result.missingFromFirebaseCount === 0;
+
+    txMsg =
+      `tx: lokalne=${result.localCount}, unikalne=${result.uniqueLocalCount}, ` +
+      `+${result.newCount}, ↻${result.updateCount}, ≈${result.skipCount}, ` +
+      `⚠${result.collisionCount} kolizji, ❌${result.errorCount} błędów`;
+
+    // 2. Weryfikacja kompletności: porównaj lokalne z Firebase
+    const verify = await window.ZESTAWIENIA_FB.verifySync(allRows, bankName);
+    const verifyOk = verify.success && verify.missingFromFirebaseCount === 0 && verify.mismatchedCount === 0;
+
+    let firebaseStatusMsg = ` | Firebase:${verify.firebaseCount} rekordów`;
+    if (verify.missingFromFirebaseCount > 0) {
+      firebaseStatusMsg += `, brakuje ${verify.missingFromFirebaseCount}`;
+    }
+    if (verify.mismatchedCount > 0) {
+      firebaseStatusMsg += `, niezgodne ${verify.mismatchedCount}`;
+    }
+    if (verify.extraInFirebaseCount > 0) {
+      firebaseStatusMsg += `, extra ${verify.extraInFirebaseCount}`;
+    }
+    if (verifyOk) {
+      firebaseStatusMsg += ` — WSZYSTKO OK`;
+      txOk = true;
+    } else {
+      txOk = false;
+    }
+
+    // 2b. Synchronizacja reguł i kontrahentów
+    const contractors = [...new Set(allRows.map(r => r.contractorCanon))].map(name => {
+      const rs = allRows.filter(r => r.contractorCanon === name);
+      return { name, count: rs.length, sum: rs.reduce((s, r) => s + r.amount, 0), categories: [...new Set(rs.map(r => r.category))] };
+    }).sort((a, b) => Math.abs(b.sum) - Math.abs(a.sum));
+    const permRules = typeof PERMANENT_RULES !== 'undefined' ? PERMANENT_RULES : {};
+    const patRules = typeof PATTERN_RULES !== 'undefined' ? PATTERN_RULES : [];
+    const rulesArr = typeof RULES !== 'undefined' ? RULES : [];
+    const rulesResult = await window.ZESTAWIENIA_FB.syncRulesAndContractors(permRules, patRules.concat(rulesArr.map(r => ({ cat: RULE_CAT_NAMES[r.category] || 'Pozostałe', patterns: [r.match.source] }))), contractors);
+    if (rulesResult.success) {
+      rulesOk = true;
+      rulesMsg = "reguły:OK";
+    } else {
+      rulesMsg = `reguły:BŁĄD(${rulesResult.error})`;
+    }
+
+    // 3. Synchronizacja agregatów
+    const aggregates = generateAggregates();
+    const aggResult = await window.ZESTAWIENIA_FB.syncAggregates(aggregates);
+    if (aggResult.success) {
+      aggOk = true;
+      aggMsg = "agregaty:OK";
+    } else {
+      aggMsg = `agregaty:BŁĄD(${aggResult.error})`;
+    }
+
+    // Status końcowy - pełny sukces tylko jeśli wszystko OK i kompletne
+    const allOk = txOk && verifyOk && rulesOk && aggOk;
+    const fullTxMsg = txMsg + firebaseStatusMsg;
+    if (allOk) {
+      statusEl.textContent = `Firebase: OK (${fullTxMsg}, ${rulesMsg}, ${aggMsg})`;
+      statusEl.style.background = "#14532d";
+      statusEl.style.color = "#bbf7d0";
+    } else {
+      statusEl.textContent = `Firebase: CZĘŚĆ (${fullTxMsg}, ${rulesMsg}, ${aggMsg})`;
+      statusEl.style.background = "#78350f";
+      statusEl.style.color = "#fde68a";
+    }
+
+    window.ZESTAWIENIA_FB.lastSync = new Date().toISOString();
+    window.ZESTAWIENIA_FB.status = allOk ? "synced" : "partial";
+    // sync_metadata.transactionCount = liczba lokalnych transakcji (cel: wszystkie zapisane)
+    await window.ZESTAWIENIA_FB.ref("sync_metadata").set({ lastSync: window.ZESTAWIENIA_FB.lastSync, transactionCount: allRows.length, firebaseCount: verify.firebaseCount, missingFromFirebase: verify.missingFromFirebaseCount, status: window.ZESTAWIENIA_FB.status, updatedAt: new Date().toISOString() });
+  } catch (e) {
+    statusEl.textContent = `Firebase: BŁĄD - ${e?.message || String(e)}`;
+    statusEl.style.background = "#7f1d1d";
+    statusEl.style.color = "#fecaca";
+  }
+}
+
+// Ręczna weryfikacja kompletności synchronizacji (po kliknięciu przycisku w UI)
+async function verifySyncNow() {
+  if (!allRows.length || !window.ZESTAWIENIA_FB?.ready) {
+    alert("Brak danych do weryfikacji lub Firebase niegotowy.");
+    return;
+  }
+  const banks = [...new Set(allRows.map(r => r.source || "ING"))];
+  const bankName = banks.length === 1 ? banks[0] : "MIXED";
+  const statusEl = document.getElementById('firebaseSyncStatus');
+  statusEl.textContent = "Firebase: weryfikacja...";
+  statusEl.style.background = "#78350f";
+  statusEl.style.color = "#fde68a";
+
+  try {
+    const verify = await window.ZESTAWIENIA_FB.verifySync(allRows, bankName);
+
+    if (verify.success) {
+      statusEl.textContent = `Firebase: OK — kompletne (${verify.firebaseCount} rekordów potwierdzonych)`;
+      statusEl.style.background = "#14532d";
+      statusEl.style.color = "#bbf7d0";
+      alert(`✅ Synchronizacja kompletna:\n• Lokalnie: ${verify.localCount} transakcji (${verify.uniqueLocalCount} unikalnych)\n• W Firebase: ${verify.firebaseCount} rekordów\n• Wszystkie potwierdzone`);
+    } else {
+      statusEl.textContent = `Firebase: ⚠ niekompletne — brakuje ${verify.missingFromFirebaseCount ?? 0} z ${verify.localCount}`;
+      statusEl.style.background = "#78350f";
+      statusEl.style.color = "#fde68a";
+
+      let msg = `⚠ Synchronizacja niekompletna:\n\n`;
+      msg += `• Lokalnie: ${verify.localCount} transakcji\n`;
+      msg += `• W Firebase: ${verify.firebaseCount} rekordów\n`;
+      msg += `• Brakuje w Firebase: ${verify.missingFromFirebaseCount ?? 0}\n`;
+      msg += `• Niezgodne dane: ${verify.mismatchedCount ?? 0}\n`;
+      msg += `• Extra w Firebase: ${verify.extraInFirebaseCount ?? 0}\n\n`;
+
+      if (verify.missingFromFirebase && verify.missingFromFirebase.length > 0) {
+        msg += `BRAKUJĄCE REKORDY (pierwsze 10):\n`;
+        verify.missingFromFirebase.slice(0, 10).forEach(m => {
+          msg += `  • ${m.local.dateRaw || 'BRAK'} | ${m.local.contractorCanon || 'BRAK'} | ${m.local.title || 'BRAK'} | ${m.local.amount || 0} zł\n`;
+        });
+      }
+
+      alert(msg);
+    }
+  } catch (e) {
+    statusEl.textContent = `Firebase: BŁĄD weryfikacji - ${e?.message || String(e)}`;
+    statusEl.style.background = "#7f1d1d";
+    statusEl.style.color = "#fecaca";
+  }
+}
+
+function generateAggregates() {
+  const months = [...new Set(allRows.map(r => r.month).filter(Boolean))].sort();
+  const monthly = {};
+  const yearly = {};
+  const categories = {};
+  const family = {};
+  let totalIn = 0, totalOut = 0;
+  allRows.forEach(r => {
+    const m = r.month;
+    if (!monthly[m]) monthly[m] = { income: 0, expense: 0, count: 0 };
+    const y = m ? m.slice(0, 4) : "UNKNOWN";
+    if (!yearly[y]) yearly[y] = { income: 0, expense: 0, count: 0 };
+    if (r.amount > 0) { monthly[m].income += r.amount; if (yearly[y]) yearly[y].income += r.amount; totalIn += r.amount; }
+    else { monthly[m].expense += Math.abs(r.amount); if (yearly[y]) yearly[y].expense += Math.abs(r.amount); totalOut += Math.abs(r.amount); }
+    monthly[m].count++; if (yearly[y]) yearly[y].count++;
+    categories[r.category] = (categories[r.category] || 0) + Math.abs(r.amount);
+    if (r.category === 'Transfer rodzinny') { family[r.familyPerson || 'Inne'] = (family[r.familyPerson || 'Inne'] || 0) + r.amount; }
+  });
+  return { monthly, yearly, categories, family, totalIn, totalOut, generatedAt: new Date().toISOString() };
 }
 document.getElementById('csvFiles').addEventListener('change', e => handleFiles(e.target.files));
 document.getElementById('addCsv').addEventListener('change', e => handleFiles(e.target.files));
@@ -693,6 +1607,7 @@ function renderTransactionTable() {
       <td class="small">${escHtml(r.source)}</td>
     </tr>`).join('');
   // Licznik diagnostyczny na gĂłrze sekcji â€žNieprzypisani kontrahenciâ€ť.
+  const unclassifiedRows = allRows.filter(r => !r.mapped).length;
   const ruleCount = Array.isArray(window.RULES) ? window.RULES.length : 0;
   const diag = document.getElementById('auditDiagnostic');
   if (diag) {
@@ -805,6 +1720,7 @@ function renderFamilyDetail(person) {
       <td class="small">${escHtml(r.source)}</td>
     </tr>`).join('');
   // Licznik diagnostyczny na gĂłrze sekcji â€žNieprzypisani kontrahenciâ€ť.
+  const unclassifiedRows = allRows.filter(r => !r.mapped).length;
   const ruleCount = Array.isArray(window.RULES) ? window.RULES.length : 0;
   const diag = document.getElementById('auditDiagnostic');
   if (diag) {
@@ -815,6 +1731,9 @@ function renderFamilyDetail(person) {
 function renderAuditTab() {
   const unmapped = {};
   let unclassifiedRows = 0;
+  const ruleCount = Object.keys(typeof PERMANENT_RULES !== 'undefined' && PERMANENT_RULES ? PERMANENT_RULES : {}).length
+    + (typeof PATTERN_RULES !== 'undefined' && Array.isArray(PATTERN_RULES) ? PATTERN_RULES.length : 0)
+    + (typeof RULES !== 'undefined' && Array.isArray(RULES) ? RULES.length : 0);
   allRows.filter(r => !r.mapped).forEach(r => {
     const rCls = (typeof window.classify === 'function')
       ? window.classify(r.contractorRaw)
@@ -837,7 +1756,6 @@ function renderAuditTab() {
       <td><button class="btn btn-sm" onclick="selectAudit('${escHtml(name).replace(/'/g, "\\'")}')">Wybierz → wpis do rules.js</button></td>
     </tr>`).join('');
   // Licznik diagnostyczny na gĂłrze sekcji â€žNieprzypisani kontrahenciâ€ť.
-  const ruleCount = Array.isArray(window.RULES) ? window.RULES.length : 0;
   const diag = document.getElementById('auditDiagnostic');
   if (diag) {
     diag.innerHTML = `ReguĹ‚ zaĹ‚adowano z rules.js: <b>${ruleCount}</b> Â· Wierszy po weryfikacji classification: <b>${unclassifiedRows}</b> (powinno byÄ‡ 0 dla wpisĂłw objÄ™tych RULES).`;
@@ -896,7 +1814,186 @@ function downloadFile(filename, content, type) {
   a.click();
   URL.revokeObjectURL(a.href);
 }
+// ==================== FIREBASE DATA LOADING (READ-ONLY) ====================
+
+// Adapter: przekształca rekord Firebase do lokalnego modelu transakcji ZESTAWIENIA
+function firebaseRecordToLocal(fbRecord, firebaseKey, bankName) {
+  if (!fbRecord || typeof fbRecord !== 'object') return null;
+
+  let date = null;
+  // dateRaw = data operacji (z pola date lub dateTx), dateBook = data księgowania
+  let dateRaw = fbRecord.dateRaw || fbRecord.dateTx || fbRecord.date || '';
+  let dateBook = fbRecord.dateBook || fbRecord.date || '';
+
+  if (fbRecord.dateISO) {
+    date = new Date(fbRecord.dateISO);
+  } else if (fbRecord.date) {
+    date = parseDatePL(fbRecord.date);
+  } else if (dateRaw) {
+    date = parseDatePL(dateRaw);
+  }
+  if (!date) date = new Date(NaN);
+
+  const month = fbRecord.month || (date && !isNaN(date) ? monthKey(date) : '');
+
+  return {
+    date: date,
+    dateRaw: dateRaw,
+    dateBook: dateBook,
+    month: month,
+    contractor: fbRecord.contractor || '',
+    contractorRaw: fbRecord.contractorRaw || fbRecord.contractor || '',
+    contractorCanon: fbRecord.contractorCanon || fbRecord.contractor || '',
+    title: fbRecord.title || '',
+    amount: fbRecord.amount != null ? parseFloat(fbRecord.amount) : 0,
+    currency: fbRecord.currency || 'PLN',
+    category: fbRecord.category || '',
+    finalCategory: fbRecord.finalCategory || fbRecord.category || '',
+    isSmartSaver: fbRecord.isSmartSaver === true,
+    familyPerson: fbRecord.familyPerson || '',
+    mapped: fbRecord.mapped === true,
+    source: fbRecord.source || bankName || 'Firebase',
+    bank: bankName || fbRecord.bank || fbRecord.source || 'Firebase',
+    signature: fbRecord.signature || firebaseKey || '',
+    transactionId: fbRecord.transactionId || fbRecord._transactionId || '',
+    signatureType: fbRecord.signatureType || 'SIG',
+    _firebaseKey: firebaseKey,
+    _firebaseBank: bankName,
+  };
+}
+
+let __firebaseLoaded = false;   // flaga: dane z Firebase zostały już wczytane raz
+let __firebaseRecordCount = 0;  // rzeczywista liczba rekordów z Firebase
+
+function finishFirebaseLoad(count) {
+  __firebaseRecordCount = count;
+  document.getElementById('loadStatus').textContent = count + ' operacji z Firebase';
+  renderAll();
+  renderAuditTab();
+  renderExtractor();
+  // NIE wywołuj autoSyncAfterImport — to byłoby zapis do Firebase
+}
+
+async function loadTransactionsFromFirebase() {
+  if (!window.ZESTAWIENIA_FB?.ready || !window.ZESTAWIENIA_FB.db) return;
+
+  // Zapobiegnij wielokrotnemu wczytywaniu tych samych danych z Firebase
+  if (__firebaseLoaded) {
+    return;
+  }
+
+  const statusEl = document.getElementById('firebaseSyncStatus');
+  statusEl.textContent = "Pobieranie danych z Firebase...";
+  statusEl.style.background = "#78350f";
+  statusEl.style.color = "#fde68a";
+
+  try {
+    const transactionsRef = window.ZESTAWIENIA_FB.ref("transactions");
+    const snap = await transactionsRef.once("value");
+    const data = snap.val() || {};
+
+    if (!data || Object.keys(data).length === 0) {
+      statusEl.textContent = "Firebase połączony, ale lokalizacja transactions jest pusta";
+      statusEl.style.background = "#7f1d1d";
+      statusEl.style.color = "#fecaca";
+      document.getElementById('loadStatus').textContent = '';
+      __firebaseLoaded = true;
+      return;
+    }
+
+    let allLoaded = [];
+    let totalCount = 0;
+
+    for (const [bankName, bankData] of Object.entries(data)) {
+      if (!bankData || typeof bankData !== 'object') continue;
+      for (const [firebaseKey, record] of Object.entries(bankData)) {
+        const local = firebaseRecordToLocal(record, firebaseKey, bankName);
+        if (local) {
+          allLoaded.push(local);
+          totalCount++;
+        }
+      }
+    }
+
+    // ZASTĄPUJ allRows danymi z Firebase (nie dopisuj)
+    allRows = allLoaded;
+
+    // Klasyfikuj wiersze które nie są zmapowane
+    allRows.forEach(r => {
+      if (!r.mapped) {
+        classifyAndSet(r);
+      }
+    });
+
+    __firebaseLoaded = true;
+
+    finishFirebaseLoad(totalCount);
+
+    statusEl.textContent = "Firebase: OK — pobrano " + totalCount + " transakcje";
+    statusEl.style.background = "#14532d";
+    statusEl.style.color = "#bbf7d0";
+
+  } catch (e) {
+    statusEl.textContent = "Firebase: błąd odczytu — " + (e?.message || String(e));
+    statusEl.style.background = "#7f1d1d";
+    statusEl.style.color = "#fecaca";
+    console.error("[ZESTAWIENIA] Błąd odczytu z Firebase:", e);
+  }
+}
+
+// ==================== RAPORT IMPORTU ====================
+function showImportReportSummary() {
+  const report = window.__lastImportReport;
+  if (!report) return;
+
+  const el = document.getElementById('importReport');
+  const summary = document.getElementById('importReportSummary');
+  const details = document.getElementById('importReportDetails');
+  const resolution = document.getElementById('importReportResolution');
+
+  el.classList.remove('hidden');
+
+  const localAfter = report.localRecordsAfter !== undefined ? report.localRecordsAfter : allRows.length;
+
+  summary.innerHTML = `
+    <strong>${escHtml(report.fileName)}</strong>: ${report.totalRows} wierszy · 
+    <span style="color:#4ade80;">+${report.newTransactions} nowe</span> · 
+    <span style="color:#94a3b8;">${report.existingTransactions} pewne duplikaty (pominięte)</span> · 
+    <span style="color:#facc15;">${report.ambiguousTransactions} niejednoznaczne</span> · 
+    <span style="color:#f87171;">${report.errorRows} błędne</span> ·
+    <span style="color:#bbf7d0;">model po imporcie: ${localAfter}</span>
+  `;
+
+  let detailsHtml = `<strong>Firebase — istniejące rekordy:</strong> ${report.firebaseRecords || 0}<br>`;
+  detailsHtml += `<strong>CSV — wiersze w pliku:</strong> ${report.totalRows}<br>`;
+  detailsHtml += `<strong>Model lokalny — przed importem:</strong> ${report.localRecordsBefore || 0}<br>`;
+  detailsHtml += `<strong>Model lokalny — dodano nowych:</strong> ${report.newTransactions}<br>`;
+  detailsHtml += `<strong>Model lokalny — duplikaty pominięte:</strong> ${report.existingTransactions}<br>`;
+  detailsHtml += `<strong>Model lokalny — niejednoznaczne:</strong> ${report.ambiguousTransactions}<br>`;
+  detailsHtml += `<strong>Model lokalny — błędne:</strong> ${report.errorRows}<br>`;
+  detailsHtml += `<strong>Model lokalny — po imporcie:</strong> ${localAfter}<br>`;
+  detailsHtml += `<strong>Kontrola:</strong> ${report.localRecordsBefore || 0} + ${report.newTransactions} = ${(report.localRecordsBefore || 0) + report.newTransactions} (model po imporcie: ${localAfter})<br>`;
+  detailsHtml += `<strong>Źródło odczytu Firebase:</strong> notatnik_mamy/bank_data/transactions/`;
+  details.innerHTML = detailsHtml;
+
+  // Lista rekordów AMBIGUOUS wymagających rozstrzygnięcia
+  if (report.ambiguousList.length > 0) {
+    resolution.innerHTML = `
+      <strong style="color:#facc15;">Niejednoznaczne — wymagają decyzji użytkownika:</strong><br>
+      ${report.ambiguousList.map((item, i) => `
+        <div style="margin:4px 0; padding:6px; background:#1e293b; border:1px solid #a16207; border-radius:4px; font-size:0.75rem;">
+          ${escHtml(item.row.title || '(brak tytułu)')} · ${escHtml(item.row.contractorRaw || '(brak kontrahenta)')} · ${formatPLN(item.row.amount || 0)} · ${escHtml(item.row.dateRaw || '(brak daty)')}
+          <div style="font-size:0.7rem; color:#fde68a; margin-top:2px;">${escHtml(item.reason)}</div>
+        </div>
+      `).join('')}
+    `;
+  } else {
+    resolution.innerHTML = '';
+  }
+}
+
 // ==================== INIT ====================
+window.ZESTAWIENIA_FB.init();
 </script>
 </body>
 </html>
