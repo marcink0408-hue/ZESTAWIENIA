@@ -1289,7 +1289,7 @@ async function autoSyncAfterImport() {
 
     // 1. Synchronizacja transakcji
     const result = await window.ZESTAWIENIA_FB.syncTransactions(allRows, bankName);
-    txOk = result.success && result.errorCount === 0 && result.missingFromFirebaseCount === 0;
+    txOk = result.success && result.errorCount === 0;
 
     txMsg =
       `tx: lokalne=${result.localCount}, unikalne=${result.uniqueLocalCount}, ` +
