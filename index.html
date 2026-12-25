@@ -920,8 +920,9 @@ function toCanonicalRecord(record) {
   // dateTx: data operacji
   const dateTx = normalizeDate(record.dateRaw || record.dateTx || record.date || '');
 
-  // dateBook: data księgowania
-  const dateBook = normalizeDate(record.dateBook || record.date || '');
+  // dateBook: data księgowania — tylko jeśli faktycznie obecna.
+  // Brak fallbacku do `date`, aby sygnatura była identyczna po obu stronach (CSV i Firebase).
+  const dateBook = normalizeDate(record.dateBook || '');
 
   // contractor: znormalizowana nazwa kontrahenta
   const contractor = normalizeText(record.contractor || record.contractorRaw || '');
@@ -1894,7 +1895,7 @@ function firebaseRecordToLocal(fbRecord, firebaseKey, bankName) {
   let date = null;
   // dateRaw = data operacji (z pola date lub dateTx), dateBook = data księgowania
   let dateRaw = fbRecord.dateRaw || fbRecord.dateTx || fbRecord.date || '';
-  let dateBook = fbRecord.dateBook || fbRecord.date || '';
+  let dateBook = fbRecord.dateBook || '';
 
   if (fbRecord.dateISO) {
     date = new Date(fbRecord.dateISO);
