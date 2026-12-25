@@ -128,198 +128,10 @@
     return 'tx_' + hash;
   }
 
-  ZESTAWIENIA_FB.syncTransactions = async function(transactions, bankName) {
-    if (!this.ready) return { success: false, error: "Firebase niegotowy" };
-    this.status = "syncing"; this.errorMessage = null;
-    updateFirebaseStatusUI('syncing');
+  // syncTransactions usunięte — import odbywa się wyłącznie przez handleFiles z podglądem i przyciskiem ZAPISZ NOWE.
 
-    const results = {
-      success: true,
-      newCount: 0,
-      updateCount: 0,
-      skipCount: 0,
-      errorCount: 0,
-      collisionCount: 0,
-      localCount: transactions.length,
-      uniqueLocalCount: 0,
-      errors: [],
-      collisions: [],
-      syncedKeys: [],
-      failedKeys: []
-    };
 
-    try {
-      const safeBankName = "MIXED";
-      const txRef = this.ref("transactions/" + safeBankName);
-      let existing;
-      try {
-        const existingSnap = await txRef.once("value");
-        existing = existingSnap.val() || {};
-      } catch (e) {
-        this.status = "error"; this.errorMessage = e?.message || String(e);
-        updateFirebaseStatusUI('readError', this.errorMessage);
-        return { success: false, error: this.errorMessage };
-      }
 
-      // Indeks istniejących rekordów po kluczu Firebase (id), aby nie tworzyć duplikatów i nie nadpisać istniejących transakcji.
-      const existingByKey = new Map();
-      for (const [key, rec] of Object.entries(existing || {})) {
-        if (rec && rec.id) {
-          existingByKey.set(rec.id, key);
-        }
-      }
-
-      const assignedExistingKeys = new Set();
-
-      // Oblicz bazowe ID dla wszystkich transakcji i zlicz wystąpienia
-      const txWithBaseId = [];
-      const baseIdOccurrences = new Map();
-
-      for (const t of transactions) {
-        try {
-          const baseId = t.id || '';
-          txWithBaseId.push({ t, baseId });
-          baseIdOccurrences.set(baseId, (baseIdOccurrences.get(baseId) || 0) + 1);
-        } catch (e) {
-          results.errorCount++;
-          results.success = false;
-          results.errors.push({
-            signature: t.signature || 'BRAK',
-            contractor: t.contractorCanon || 'BRAK',
-            title: t.title || 'BRAK',
-            amount: t.amount || 0,
-            date: t.dateRaw || 'BRAK',
-            error: e?.message || String(e)
-          });
-        }
-      }
-
-      results.uniqueLocalCount = baseIdOccurrences.size;
-
-      // Przydziel końcowe safeId z indeksem wystąpienia dla duplikatów.
-      const occurrenceCounter = new Map();
-      const txWithSafeId = [];
-
-      for (const { t, baseId } of txWithBaseId) {
-        const idx = occurrenceCounter.get(baseId) || 0;
-        occurrenceCounter.set(baseId, idx + 1);
-
-        let safeId;
-
-        // Jeśli ten sam safeId już istnieje w Firebase, zachowaj istniejący klucz (nie nadpisuj).
-        const existingKey = existingByKey.get(baseId);
-        if (existingKey && !assignedExistingKeys.has(existingKey)) {
-          safeId = existingKey;
-          assignedExistingKeys.add(existingKey);
-        } else if (baseIdOccurrences.get(baseId) > 1) {
-          safeId = `${baseId}_${idx}`;
-        } else {
-          safeId = baseId;
-        }
-
-        txWithSafeId.push({ t, safeId, baseId, occurrenceIndex: idx });
-      }
-
-      const toSet = {}, toUpdate = {};
-
-      for (const { t, safeId } of txWithSafeId) {
-        const record = {
-          id: safeId,
-          bank: safeBankName,
-          date: t.dateRaw || "",
-          dateISO: t.date ? t.date.toISOString() : "",
-          month: t.month || "",
-          contractor: t.contractor || "",
-          contractorRaw: t.contractorRaw || "",
-          contractorCanon: t.contractorCanon || "",
-          title: t.title || "",
-          amount: t.amount || 0,
-          currency: t.currency || 'PLN',
-          category: t.category || "",
-          finalCategory: t.finalCategory || t.category || "",
-          isSmartSaver: t.isSmartSaver || false,
-          familyPerson: t.familyPerson || "",
-          mapped: t.mapped || false,
-          source: t.source || "",
-          sourceFile: t.source || "",
-          signature: t.signature || "",
-          transactionId: t.transactionId || "",
-          signatureType: t.signatureType || 'SIG',
-          createdAt: t.createdAt || new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        };
-
-        // Kontrola istnienia przed zapisem:
-        // - jeśli safeId już istnieje w Firebase → nie nadpisuj, tylko pomiń (skip)
-        // - jeśli nie istnieje → nowy rekord (toSet)
-        // Brak aktualizacji istniejących transakcji, brak ponownego zapisu pod losowym kluczem.
-        if (existing[safeId]) {
-          results.skipCount++;
-        } else {
-          toSet[safeId] = record;
-          results.newCount++;
-          results.syncedKeys.push(safeId);
-        }
-      }
-
-      const writeBatch = (obj, label) => {
-        const keys = Object.keys(obj);
-        const batches = [];
-        for (let i = 0; i < keys.length; i += 200) {
-          batches.push(keys.slice(i, i + 200));
-        }
-        return batches.reduce((promise, batchKeys) => {
-          return promise.then(() => {
-            const batchObj = {};
-            batchKeys.forEach(k => { batchObj[k] = obj[k]; });
-            return txRef.update(batchObj).then(() => {
-              console.log(`[ZESTAWIENIA] Zapisano partię ${label}: ${batchKeys.length} rekordów`);
-            });
-          });
-        }, Promise.resolve());
-      };
-
-      try {
-        await writeBatch(toSet, "nowe");
-        await writeBatch(toUpdate, "aktualizacje");
-      } catch (e) {
-        this.status = "error"; this.errorMessage = e?.message || String(e);
-        updateFirebaseStatusUI('writeError', this.errorMessage);
-        results.success = false;
-        return results;
-      }
-
-      try {
-        const verifySnap = await txRef.once("value");
-        const verifyData = verifySnap.val() || {};
-        const missingKeys = results.syncedKeys.filter(k => !verifyData[k]);
-        if (missingKeys.length > 0) {
-          results.success = false;
-          results.errorCount += missingKeys.length;
-          missingKeys.forEach(k => {
-            results.failedKeys.push(k);
-            results.errors.push({
-              firebaseKey: k,
-              error: "Rekord nie został potwierdzony po zapisie w Firebase"
-            });
-          });
-        }
-      } catch (e) {
-        console.warn("[ZESTAWIENIA] Nie można zweryfikować zapisu:", e.message);
-      }
-
-      this.status = results.success ? "synced" : "error";
-      updateFirebaseStatusUI(results.success ? 'synced' : 'syncError');
-
-      console.log(`[ZESTAWIENIA] Sync: ${results.newCount} nowych, ${results.updateCount} zaktualizowanych, ${results.skipCount} pominiętych, ${results.collisionCount} kolizji, ${results.errorCount} błędów`);
-      return results;
-    } catch (e) {
-      this.status = "error"; this.errorMessage = e?.message || String(e);
-      updateFirebaseStatusUI('syncError', this.errorMessage);
-      console.error("[ZESTAWIENIA] Błąd sync transakcji:", this.errorMessage);
-      return { success: false, error: this.errorMessage };
-    }
-  };
 
   // Weryfikacja kompletności synchronizacji: porównuje klucze transakcji (id) z Firebase.
   ZESTAWIENIA_FB.verifySync = async function(localTransactions, bankName) {
@@ -1059,7 +871,13 @@ async function parseCsv(text, fileName) {
     const month = monthKey(d);
 
     // Klucz transakcji z surowych kolumn CSV (indeksy 0-16), bez nazwy pliku/kategorii/kontrahenta
-    const id = await bankKey(cols);
+    let id = await bankKey(cols);
+
+    // Identyczne wiersze w obrębie jednego pliku: drugi dostaje _2, trzeci _3
+    if (!keyOccurrences) keyOccurrences = new Map();
+    const occ = (keyOccurrences.get(id) || 0) + 1;
+    keyOccurrences.set(id, occ);
+    if (occ > 1) id = id + '_' + occ;
 
     // transactionId z kolumny referencyjnej (do podglądu, nie do klucza)
     const txNrCol = cols[7] ? cols[7].replace(/['\s]/g, '') : '';
@@ -1068,6 +886,11 @@ async function parseCsv(text, fileName) {
 
     const signature = id;
     const signatureType = 'ID';
+
+    // Sklasyfikuj KAŻDY wiersz przed zapisem (także ten już istniejący w Firebase)
+    rCategory = '';
+    rMapped = false;
+    classifyAndSetTmp(contractor.trim(), title.trim(), amount);
 
     rows.push({
       id, date, dateRaw: dateUsed, dateBook: dateBookRaw, month,
@@ -1080,6 +903,43 @@ async function parseCsv(text, fileName) {
   }
 
   return { rows, info: { name: fileName, rows: rows.length, noDateCount, skippedEmptyAmount } };
+}
+
+// Buduje rekord Firebase z sparsowanego wiersza CSV. Wydzielona jako jedna funkcja (punkt 2).
+function buildFirebaseRecord(r, safeBankName) {
+  return {
+    id: r.id,
+    bank: safeBankName,
+    date: r.dateRaw || "",
+    dateISO: r.date ? r.date.toISOString() : "",
+    month: r.month || "",
+    contractor: r.contractor || "",
+    contractorRaw: r.contractorRaw || "",
+    contractorCanon: r.contractorCanon || "",
+    title: r.title || "",
+    amount: r.amount || 0,
+    currency: r.currency || 'PLN',
+    category: r.category || "",
+    finalCategory: r.finalCategory || r.category || "",
+    isSmartSaver: r.isSmartSaver || false,
+    familyPerson: r.familyPerson || "",
+    mapped: r.mapped || false,
+    source: r.source || "",
+    sourceFile: r.source || "",
+    signature: r.id,
+    transactionId: r.transactionId || "",
+    signatureType: 'ID',
+    createdAt: r.createdAt || new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+// Tymczasowe zmienne do klasyfikacji w parseCsv (bez nadpisywania allRows)
+let rCategory = '', rMapped = false;
+function classifyAndSetTmp(contractorRaw, title, amount) {
+  const c = classifyRow(contractorRaw, title, amount);
+  rCategory = c.category;
+  rMapped = c.mapped;
 }
 
 function classifyRow(contractorRaw, title, amount) {
@@ -1133,7 +993,7 @@ async function handleFiles(fileList) {
 
   const files = Array.from(fileList);
 
-  // Wczytaj i sparsuj wszystkie pliki CSV
+  // Wczytaj i sparsuj wszystkie pliki CSV (tylko odczyt, bez zapisu)
   const parsed = [];
   for (const file of files) {
     const reader = new FileReader();
@@ -1156,6 +1016,7 @@ async function handleFiles(fileList) {
   let existingIds = new Set();
   let firebaseCount = 0;
   let readOk = false;
+  let readError = null;
   try {
     if (window.ZESTAWIENIA_FB?.ready) {
       const txRef = window.ZESTAWIENIA_FB.ref("transactions/MIXED");
@@ -1168,138 +1029,80 @@ async function handleFiles(fileList) {
       readOk = true;
     }
   } catch (e) {
+    readError = e?.message || String(e);
     console.warn("[ZESTAWIENIA] Nie można odczytać kluczy z Firebase:", e);
   }
 
-  // Zbiór oczekiwanych rekordów CSV (źródło prawdy do kontroli integralności)
-  if (!window.__csvExpected) window.__csvExpected = [];
+  // Przy błędzie odczytu nic nie zapisujemy — pokazujemy tylko ostrzeżenie
+  if (!readOk) {
+    const el = document.getElementById('firebaseSyncStatus');
+    if (el) {
+      el.textContent = "Firebase: błąd odczytu — " + readError;
+      el.style.background = "#7f1d1d";
+      el.style.color = "#fecaca";
+    }
+    alert("Błąd odczytu z Firebase: " + readError + "\nImport wstrzymany — nic nie zostanie zapisane.");
+    return;
+  }
+
+  // Zbiór oczekiwanych rekordów CSV (źródło prawdy do kontroli integralności) — ZASTĄPUJ, nie doklejaj
+  window.__csvExpected = [];
   for (const p of parsed) window.__csvExpected = window.__csvExpected.concat(p.res.rows);
 
-  // Dla każdego pliku: podgląd i import
+  // Oblicz nowe vs już w bazie (po kluczu id) dla wszystkich plików
+  const allNewRows = [];
+  const allExistingRows = [];
+  let totalRows = 0, totalSkippedEmpty = 0;
   for (const p of parsed) {
-    const { file, res } = p;
-    const fileRows = res.rows;
-    const fileSkippedEmpty = res.skippedEmptyAmount || 0;
-
-    // Oblicz nowe vs już w bazze po kluczu id
-    const newRows = [];
-    const existingRows = [];
+    const fileRows = p.res.rows;
+    const fileSkippedEmpty = p.res.skippedEmptyAmount || 0;
+    totalRows += fileRows.length;
+    totalSkippedEmpty += fileSkippedEmpty;
     for (const r of fileRows) {
       if (existingIds.has(r.id || '')) {
-        existingRows.push(r);
+        allExistingRows.push(r);
       } else {
-        newRows.push(r);
+        allNewRows.push(r);
       }
     }
+  }
 
-    // Raport importu
-    const importReport = {
-      fileName: file.name,
-      totalRows: fileRows.length,
-      skippedEmptyAmount: fileSkippedEmpty,
-      firebaseRecords: firebaseCount,
-      localRecordsBefore: allRows.length,
-      newTransactions: newRows.length,
-      existingTransactions: existingRows.length,
-      ambiguousTransactions: 0,
-      errorRows: 0,
-      duplicateSignatures: [],
-      newSignatures: [],
-      ambiguousList: [],
-      resolutionList: [],
-    };
+  // Zapisz wiersze oczekujące na zapis (do użycia przez przycisk ZAPISZ NOWE)
+  window.__pendingImportRows = allNewRows;
+  window.__pendingImportFirebaseCount = firebaseCount;
 
-    // Klasyfikuj nowe transakcje i dodaj do modelu lokalnego
-    newRows.forEach(r => {
-      r.category = ''; r.mapped = false;
-      classifyAndSet(r);
-      allRows.push(r);
-    });
-
-    importReport.localRecordsAfter = allRows.length;
-    if (!window.__importReports) window.__importReports = [];
-    window.__importReports.push(importReport);
-    window.__lastImportReport = importReport;
-
-    // Pokaż tagi plików
+  // Pokaż tagi plików
+  document.getElementById('loadedFiles').innerHTML = '';
+  for (const p of parsed) {
     document.getElementById('loadedFiles').insertAdjacentHTML('beforeend',
-      `<span class="file-tag" title="${escHtml(file.name)}">${escHtml(file.name)}</span> `);
-
-    console.log(`[ZESTAWIENIA] Import ${file.name}: ${fileRows.length} wierszy, ${fileSkippedEmpty} pominięte (pusta kwota), ${newRows.length} nowe, ${existingRows.length} już w bazie`);
+      `<span class="file-tag" title="${escHtml(p.file.name)}">${escHtml(p.file.name)}</span> `);
   }
 
-  // Zapisz nowe klucze do Firebase (update, tylko nowe, bez nadpisywania)
-  if (readOk && window.ZESTAWIENIA_FB?.ready) {
-    const allNewRows = [];
-    for (const p of parsed) {
-      for (const r of p.res.rows) {
-        if (!existingIds.has(r.id || '')) allNewRows.push(r);
-      }
-    }
-    if (allNewRows.length > 0) {
-      const safeBankName = "MIXED";
-      const txRef = window.ZESTAWIENIA_FB.ref("transactions/" + safeBankName);
-      const toSet = {};
-      for (const r of allNewRows) {
-        toSet[r.id] = {
-          id: r.id,
-          bank: safeBankName,
-          date: r.dateRaw || "",
-          dateISO: r.date ? r.date.toISOString() : "",
-          month: r.month || "",
-          contractor: r.contractor || "",
-          contractorRaw: r.contractorRaw || "",
-          contractorCanon: r.contractorCanon || "",
-          title: r.title || "",
-          amount: r.amount || 0,
-          currency: r.currency || 'PLN',
-          category: r.category || "",
-          finalCategory: r.finalCategory || r.category || "",
-          isSmartSaver: r.isSmartSaver || false,
-          familyPerson: r.familyPerson || "",
-          mapped: r.mapped || false,
-          source: r.source || "",
-          sourceFile: r.source || "",
-          signature: r.id,
-          transactionId: r.transactionId || "",
-          signatureType: 'ID',
-          createdAt: r.createdAt || new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        };
-      }
-      try {
-        await txRef.update(toSet);
-        console.log(`[ZESTAWIENIA] Zapisano ${allNewRows.length} nowych rekordów do Firebase`);
-      } catch (e) {
-        console.error("[ZESTAWIENIA] Błąd zapisu do Firebase:", e);
-      }
-    }
-  }
-
-  // Przeładuj widok z Firebase
-  if (typeof loadTransactionsFromFirebase === 'function' && window.ZESTAWIENIA_FB?.ready) {
-    // Wymuszenie ponownego odczytu
-    __firebaseLoaded = false;
-    loadTransactionsFromFirebase();
-  }
-
-  // Ustaw sync_metadata
-  if (window.ZESTAWIENIA_FB?.ready && readOk) {
-    try {
-      await window.ZESTAWIENIA_FB.ref("sync_metadata").set({
-        lastSync: new Date().toISOString(),
-        transactionCount: firebaseCount + (allNewRows || []).length,
-        firebaseCount: firebaseCount,
-        status: "synced",
-        updatedAt: new Date().toISOString()
-      });
-    } catch (e) {
-      console.warn("[ZESTAWIENIA] Nie można ustawić sync_metadata:", e);
-    }
-  }
+  const importReport = {
+    fileName: parsed.map(p => p.file.name).join(', '),
+    totalRows: totalRows,
+    skippedEmptyAmount: totalSkippedEmpty,
+    firebaseRecords: firebaseCount,
+    localRecordsBefore: allRows.length,
+    newTransactions: allNewRows.length,
+    existingTransactions: allExistingRows.length,
+    ambiguousTransactions: 0,
+    errorRows: 0,
+    duplicateSignatures: [],
+    newSignatures: [],
+    ambiguousList: [],
+    resolutionList: [],
+    localRecordsAfter: allRows.length,
+  };
+  if (!window.__importReports) window.__importReports = [];
+  window.__importReports.push(importReport);
+  window.__lastImportReport = importReport;
 
   showImportReportSummary();
+
+  console.log(`[ZESTAWIENIA] Podgląd importu: ${totalRows} wierszy, ${totalSkippedEmpty} pominięte (pusta kwota), ${allNewRows.length} nowe, ${allExistingRows.length} już w bazie`);
 }
+
 function normalizePerson(rawName, title) {
   const c = String(rawName || '').trim();
   const t = String(title || '');
@@ -1380,98 +1183,7 @@ function finishLoad() {
   renderAll();
   renderAuditTab();
   renderExtractor();
-  autoSyncAfterImport();
-}
-
-async function autoSyncAfterImport() {
-  if (!allRows.length || !window.ZESTAWIENIA_FB?.ready) return;
-  const statusEl = document.getElementById('firebaseSyncStatus');
-  const banks = [...new Set(allRows.map(r => r.source || "ING"))];
-  const bankName = banks.length === 1 ? banks[0] : "MIXED";
-  try {
-    statusEl.textContent = "Firebase: weryfikacja...";
-    statusEl.style.background = "#78350f";
-    statusEl.style.color = "#fde68a";
-
-    let rulesOk = false, aggOk = false;
-    let rulesMsg = "", aggMsg = "";
-
-    // 1. Weryfikacja kompletności: porównaj lokalne z Firebase (po kluczach id)
-    const verify = await window.ZESTAWIENIA_FB.verifySync(allRows, bankName);
-    const verifyOk = verify.success && verify.missingFromFirebaseCount === 0 && verify.mismatchedCount === 0;
-
-    let firebaseStatusMsg = ` | Firebase:${verify.firebaseCount} rekordów`;
-    if (verify.missingFromFirebaseCount > 0) {
-      firebaseStatusMsg += `, brakuje ${verify.missingFromFirebaseCount}`;
-    }
-    if (verify.mismatchedCount > 0) {
-      firebaseStatusMsg += `, niezgodne ${verify.mismatchedCount}`;
-    }
-    if (verify.extraInFirebaseCount > 0) {
-      firebaseStatusMsg += `, extra ${verify.extraInFirebaseCount}`;
-    }
-    if (verifyOk) {
-      firebaseStatusMsg += ` — WSZYSTKO OK`;
-    }
-
-    // 2. Synchronizacja reguł i kontrahentów
-    const contractors = [...new Set(allRows.map(r => r.contractorCanon))].map(name => {
-      const rs = allRows.filter(r => r.contractorCanon === name);
-      return { name, count: rs.length, sum: rs.reduce((s, r) => s + r.amount, 0), categories: [...new Set(rs.map(r => r.category))] };
-    }).sort((a, b) => Math.abs(b.sum) - Math.abs(a.sum));
-    const permRules = typeof PERMANENT_RULES !== 'undefined' ? PERMANENT_RULES : {};
-    const patRules = typeof PATTERN_RULES !== 'undefined' ? PATTERN_RULES : [];
-    const rulesArr = typeof RULES !== 'undefined' ? RULES : [];
-    const rulesResult = await window.ZESTAWIENIA_FB.syncRulesAndContractors(permRules, patRules.concat(rulesArr.map(r => ({ cat: RULE_CAT_NAMES[r.category] || 'Pozostałe', patterns: [r.match.source] }))), contractors);
-    if (rulesResult.success) {
-      rulesOk = true;
-      rulesMsg = "reguły:OK";
-    } else {
-      rulesMsg = `reguły:BŁĄD(${rulesResult.error})`;
-    }
-
-    // 3. Synchronizacja agregatów
-    const aggregates = generateAggregates();
-    const aggResult = await window.ZESTAWIENIA_FB.syncAggregates(aggregates);
-    if (aggResult.success) {
-      aggOk = true;
-      aggMsg = "agregaty:OK";
-    } else {
-      aggMsg = `agregaty:BŁĄD(${aggResult.error})`;
-    }
-
-    // Status końcowy
-    const allOk = verifyOk && rulesOk && aggOk;
-    const fullTxMsg = firebaseStatusMsg;
-    if (allOk) {
-      statusEl.textContent = `Firebase: OK (${fullTxMsg}, ${rulesMsg}, ${aggMsg})`;
-      statusEl.style.background = "#14532d";
-      statusEl.style.color = "#bbf7d0";
-    } else {
-      statusEl.textContent = `Firebase: CZĘŚĆ (${fullTxMsg}, ${rulesMsg}, ${aggMsg})`;
-      statusEl.style.background = "#78350f";
-      statusEl.style.color = "#fde68a";
-    }
-
-    window.ZESTAWIENIA_FB.lastSync = new Date().toISOString();
-    window.ZESTAWIENIA_FB.status = allOk ? "synced" : "partial";
-    window.__integrityStats.lastSync = window.ZESTAWIENIA_FB.lastSync;
-    window.__integrityStats.localCount = allRows.length;
-    window.__integrityStats.firebaseCount = verify.firebaseCount;
-    renderIntegrityPanel();
-    await window.ZESTAWIENIA_FB.ref("sync_metadata").set({
-      lastSync: window.ZESTAWIENIA_FB.lastSync,
-      transactionCount: allRows.length,
-      firebaseCount: verify.firebaseCount,
-      missingFromFirebase: verify.missingFromFirebaseCount,
-      status: window.ZESTAWIENIA_FB.status,
-      updatedAt: new Date().toISOString()
-    });
-  } catch (e) {
-    statusEl.textContent = `Firebase: BŁĄD - ${e?.message || String(e)}`;
-    statusEl.style.background = "#7f1d1d";
-    statusEl.style.color = "#fecaca";
-  }
+  renderIntegrityPanel();
 }
 
 // Ręczna weryfikacja kompletności synchronizacji (po kliknięciu przycisku w UI)
@@ -2047,7 +1759,10 @@ async function loadTransactionsFromFirebase() {
 
   // Odpięcie istniejącego listenera przed założeniem nowego (brak podwójnych subskrypcji)
   if (__firebaseUnsubscribe) {
-    try { __firebaseUnsubscribe(); } catch (e) { console.warn("[ZESTAWIENIA] Błąd odpinania starego listenera Firebase:", e); }
+    try {
+      const ref = window.ZESTAWIENIA_FB.ref("transactions");
+      ref.off("value", __firebaseUnsubscribe);
+    } catch (e) { console.warn("[ZESTAWIENIA] Błąd odpinania starego listenera Firebase:", e); }
     __firebaseUnsubscribe = null;
   }
 
@@ -2066,7 +1781,7 @@ async function loadTransactionsFromFirebase() {
 
     // Nasłuch na żywo (onValue) zamiast jednorazowego once("value").
     // Pierwsze wywołanie działa jak odczyt inicjalny, kolejne aktualizują widok po zmianach.
-    __firebaseUnsubscribe = transactionsRef.on("value", (snap) => {
+    const onValueCallback = (snap) => {
       const data = snap.val() || {};
       const totalCount = applyFirebaseSnapshot(data);
 
@@ -2077,7 +1792,9 @@ async function loadTransactionsFromFirebase() {
       statusEl.textContent = "Firebase: OK — pobrano " + totalCount + " transakcje";
       statusEl.style.background = "#14532d";
       statusEl.style.color = "#bbf7d0";
-    }, (error) => {
+    };
+    __firebaseUnsubscribe = onValueCallback;
+    transactionsRef.on("value", onValueCallback, (error) => {
       statusEl.textContent = "Firebase: błąd odczytu — " + (error?.message || String(error));
       statusEl.style.background = "#7f1d1d";
       statusEl.style.color = "#fecaca";
@@ -2093,6 +1810,72 @@ async function loadTransactionsFromFirebase() {
 }
 
 // ==================== RAPORT IMPORTU ====================
+async function savePendingImport() {
+  const pending = window.__pendingImportRows || [];
+  const firebaseCount = window.__pendingImportFirebaseCount || 0;
+
+  if (!window.ZESTAWIENIA_FB?.ready) {
+    alert("Firebase niegotowy.");
+    return;
+  }
+  if (pending.length === 0) {
+    alert("Brak nowych rekordów do zapisania.");
+    return;
+  }
+
+  const safeBankName = "MIXED";
+  const txRef = window.ZESTAWIENIA_FB.ref("transactions/" + safeBankName);
+  const toSet = {};
+  for (const r of pending) {
+    toSet[r.id] = buildFirebaseRecord(r, safeBankName);
+  }
+
+  try {
+    await txRef.update(toSet);
+    console.log(`[ZESTAWIENIA] Zapisano ${pending.length} nowych rekordów do Firebase`);
+  } catch (e) {
+    const el = document.getElementById('firebaseSyncStatus');
+    if (el) {
+      el.textContent = "Firebase: błąd zapisu — " + (e?.message || String(e));
+      el.style.background = "#7f1d1d";
+      el.style.color = "#fecaca";
+    }
+    alert("Błąd zapisu do Firebase: " + (e?.message || String(e)));
+    return;
+  }
+
+  // Dodaj zapisane wiersze do modelu lokalnego (z klasyfikacją)
+  pending.forEach(r => {
+    r.category = ''; r.mapped = false;
+    classifyAndSet(r);
+    allRows.push(r);
+  });
+
+  // Przeładuj widok z Firebase
+  if (typeof loadTransactionsFromFirebase === 'function') {
+    __firebaseLoaded = false;
+    loadTransactionsFromFirebase();
+  }
+
+  // Ustaw sync_metadata.transactionCount na rzeczywistą liczbę rekordów z bazy
+  try {
+    const snap = await txRef.once("value");
+    const actualCount = Object.keys(snap.val() || {}).length;
+    await window.ZESTAWIENIA_FB.ref("sync_metadata").set({
+      lastSync: new Date().toISOString(),
+      transactionCount: actualCount,
+      firebaseCount: actualCount,
+      status: "synced",
+      updatedAt: new Date().toISOString()
+    });
+  } catch (e) {
+    console.warn("[ZESTAWIENIA] Nie można ustawić sync_metadata:", e);
+  }
+
+  window.__pendingImportRows = [];
+  showImportReportSummary();
+}
+
 function showImportReportSummary() {
   const report = window.__lastImportReport;
   if (!report) return;
@@ -2113,6 +1896,8 @@ function showImportReportSummary() {
   window.__integrityStats.errorCount = report.errorRows || 0;
   renderIntegrityPanel();
 
+  const hasPending = window.__pendingImportRows && window.__pendingImportRows.length > 0;
+
   summary.innerHTML = `
     <strong>${escHtml(report.fileName)}</strong>: ${report.totalRows} wierszy ·
     <span style="color:#f87171;">${report.skippedEmptyAmount || 0} pominięte (pusta kwota)</span> ·
@@ -2125,7 +1910,6 @@ function showImportReportSummary() {
   detailsHtml += `<strong>CSV — wiersze w pliku:</strong> ${report.totalRows}<br>`;
   detailsHtml += `<strong>Pominięte (pusta kwota):</strong> ${report.skippedEmptyAmount || 0}<br>`;
   detailsHtml += `<strong>Model lokalny — przed importem:</strong> ${report.localRecordsBefore || 0}<br>`;
-  detailsHtml += `<strong>Model lokalny — dodano nowych:</strong> ${report.newTransactions}<br>`;
   detailsHtml += `<strong>Model lokalny — już w bazie (pominięte):</strong> ${report.existingTransactions}<br>`;
   detailsHtml += `<strong>Model lokalny — błędne:</strong> ${report.errorRows}<br>`;
   detailsHtml += `<strong>Model lokalny — po imporcie:</strong> ${localAfter}<br>`;
@@ -2134,7 +1918,29 @@ function showImportReportSummary() {
   detailsHtml += `<strong>Zapis:</strong> update() tylko nowe klucze id, bez nadpisywania istniejących<br>`;
   details.innerHTML = detailsHtml;
 
-  resolution.innerHTML = '';
+  if (hasPending) {
+    resolution.innerHTML = `
+      <div style="margin-top:8px; padding:8px; background:#1e293b; border:1px solid #334155; border-radius:6px;">
+        <strong style="color:#facc15;">${report.newTransactions} nowe rekordy oczekują na zapis.</strong><br>
+        <button class="btn btn-success btn-sm" onclick="savePendingImport()">ZAPISZ NOWE</button>
+        <button class="btn btn-secondary btn-sm" onclick="window.__pendingImportRows=[]; showImportReportSummary();">ANULUJ</button>
+      </div>
+    `;
+  } else {
+    resolution.innerHTML = '';
+  }
+}
+
+// Wybierz pliki przez ukryty input (bez zapisu przy wyborze)
+function pickFiles() {
+  return new Promise((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.csv,.txt';
+    input.multiple = true;
+    input.onchange = (e) => resolve(Array.from(e.target.files || []));
+    input.click();
+  });
 }
 
 // ==================== ODBUDOWA BAZY Z PLIKÓW ====================
@@ -2143,54 +1949,89 @@ async function rebuildDatabaseFromFiles() {
     alert("Firebase niegotowy.");
     return;
   }
-  if (!window.__csvExpected || window.__csvExpected.length === 0) {
-    alert("Nie wybrano jeszcze plików CSV. Wgraj pliki z historią przed odbudową bazy.");
+
+  const files = await pickFiles();
+  if (!files || files.length === 0) {
+    alert("Nie wybrano plików. Odbudowa anulowana.");
     return;
   }
 
-  const fileNames = [...new Set(window.__csvExpected.map(r => r.source).filter(Boolean))];
-  const confirmText = prompt("Odbudowa zastąpi cały węzeł transactions/MIXED w Firebase.\n\nPliki z historii: " + fileNames.join(", ") + "\n\nWpisz słowo ODBUDUJ, aby potwierdzić:");
+  // Parsuj wybrane pliki
+  const parsed = [];
+  for (const file of files) {
+    const reader = new FileReader();
+    const text = await new Promise((resolve, reject) => {
+      reader.onload = (e) => resolve(e.target.result);
+      reader.onerror = reject;
+      reader.readAsArrayBuffer(file);
+    });
+    let buf = text;
+    let textStr;
+    try { textStr = new TextDecoder('utf-8').decode(buf); } catch (err) { textStr = String(buf); }
+    if (textStr.includes('\uFFFD')) {
+      textStr = new TextDecoder('windows-1250').decode(buf);
+    }
+    const res = await parseCsv(textStr, file.name);
+    parsed.push({ file, res });
+  }
+
+  const totalRows = parsed.reduce((s, p) => s + p.res.rows.length, 0);
+  const fileNames = parsed.map(p => p.file.name).join(', ');
+
+  // Pobierz kopię obecnego węzła transactions (tylko odczyt, do podglądu i pliku JSON)
+  const txRef = window.ZESTAWIENIA_FB.ref("transactions/MIXED");
+  let snapBefore;
+  try {
+    snapBefore = await txRef.once("value");
+  } catch (e) {
+    alert("Nie można pobrać kopii węzła transactions z Firebase: " + (e?.message || String(e)));
+    return;
+  }
+  const beforeData = snapBefore.val() || {};
+  const beforeCount = Object.keys(beforeData).length;
+
+  if (beforeCount === 0) {
+    alert("Węzeł transactions/MIXED jest pusty (0 wierszy). Odbudowa przerwana.");
+    return;
+  }
+
+  // Automatyczne pobranie pliku JSON z kopią całego węzła transactions
+  const backupBlob = new Blob([JSON.stringify(beforeData, null, 2)], { type: 'application/json' });
+  const backupUrl = URL.createObjectURL(backupBlob);
+  const backupLink = document.createElement('a');
+  backupLink.href = backupUrl;
+  backupLink.download = 'transactions_MIXED_backup_' + new Date().toISOString().slice(0, 16) + '.json';
+  backupLink.click();
+  URL.revokeObjectURL(backupUrl);
+
+  // Podgląd liczby rekordów przed i po
+  const afterCount = Object.keys(parsed.reduce((acc, p) => {
+    for (const r of p.res.rows) acc[r.id] = true;
+    return acc;
+  }, {}).length);
+
+  const confirmText = prompt(
+    "ODBUDOWA BAZY Z PLIKÓW\n\n" +
+    "Pliki: " + fileNames + "\n" +
+    "Rekordy w plikach: " + totalRows + " (unikalnych: " + afterCount + ")\n" +
+    "Rekordy w Firebase przed: " + beforeCount + "\n" +
+    "Kopia zapasowa została pobrana jako plik JSON.\n\n" +
+    "Całkowity węzeł transactions/MIXED zostanie ZASTĄPIONY.\n\n" +
+    "Wpisz słowo ODBUDUJ, aby potwierdzić:"
+  );
   if (confirmText !== "ODBUDUJ") {
     alert("Anulowano odbudowę bazy.");
     return;
   }
 
   try {
-    // Pobierz kopię obecnego węzła transactions (tylko odczyt, do podglądu)
-    const txRef = window.ZESTAWIENIA_FB.ref("transactions/MIXED");
-    const snapBefore = await txRef.once("value");
-    const beforeCount = Object.keys(snapBefore.val() || {}).length;
-
     // Buduj nowy zbiór rekordów z plików CSV
     const newRecords = {};
-    for (const r of window.__csvExpected) {
-      newRecords[r.id] = {
-        id: r.id,
-        bank: "MIXED",
-        date: r.dateRaw || "",
-        dateISO: r.date ? r.date.toISOString() : "",
-        month: r.month || "",
-        contractor: r.contractor || "",
-        contractorRaw: r.contractorRaw || "",
-        contractorCanon: r.contractorCanon || "",
-        title: r.title || "",
-        amount: r.amount || 0,
-        currency: r.currency || 'PLN',
-        category: r.category || "",
-        finalCategory: r.finalCategory || r.category || "",
-        isSmartSaver: r.isSmartSaver || false,
-        familyPerson: r.familyPerson || "",
-        mapped: r.mapped || false,
-        source: r.source || "",
-        sourceFile: r.source || "",
-        signature: r.id,
-        transactionId: r.transactionId || "",
-        signatureType: 'ID',
-        createdAt: r.createdAt || new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      };
+    for (const p of parsed) {
+      for (const r of p.res.rows) {
+        newRecords[r.id] = buildFirebaseRecord(r, "MIXED");
+      }
     }
-    const afterCount = Object.keys(newRecords).length;
 
     // Jeden set() zastępuje cały węzeł transactions/MIXED
     await txRef.set(newRecords);
