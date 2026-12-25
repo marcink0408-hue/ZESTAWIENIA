@@ -117,19 +117,40 @@
   }
 
   // Generuje deterministyczny, bezpieczny identyfikator Firebase dla transakcji.
+<<<<<<< HEAD
   // Uwzględnia wystarczającą liczbę pól aby odróżniać różne rekordy:
   // datę, kwotę, kierunek, kontrahenta, tytuł, referencję transakcji i plik źródłowy.
   // Dla identycznych rekordów (wszystkie pola tak samo) dodaje indeks wystąpienia.
   ZESTAWIENIA_FB.generateFirebaseId = async function(t, occurrenceIndex = 0) {
     const dateISO = t.date ? t.date.toISOString() : '';
+=======
+  // Klucz opiera się na identyfikatorze ekonomicznym transakcji (TXID lub pełna sygnatura),
+  // kwocie i kierunku — NIE na nazwie pliku CSV. Dla identycznych rekordów (wszystkie
+  // pola tak samo) dodaje indeks wystąpienia, aby uniknąć kolizji kluczy.
+  ZESTAWIENIA_FB.generateFirebaseId = async function(t, occurrenceIndex = 0) {
+    const txRef = String(t.transactionId || '').trim();
+>>>>>>> a77be8f (Auto-update: Fix ZESTAWIENIA Firebase integrity)
     const amount = String(t.amount || 0);
     const direction = (t.amount || 0) >= 0 ? 'IN' : 'OUT';
     const contractor = String(t.contractorCanon || t.contractor || '').trim();
     const title = String(t.title || '').trim();
+<<<<<<< HEAD
     const txRef = String(t.transactionId || '').trim();
     const sourceFile = String(t.source || '').trim();
 
     const base = `${dateISO}|${amount}|${direction}|${contractor}|${title}|${txRef}|${sourceFile}`;
+=======
+    const dateISO = t.date ? t.date.toISOString() : '';
+
+    let base;
+    if (txRef) {
+      // TXID jest stabilnym identyfikatorem bankowym; kwota i kierunek odróżniają
+      // różne operacje o tym samym numerze referencyjnym (np. +200 i -200).
+      base = `TXID|${txRef}|${amount}|${direction}`;
+    } else {
+      base = `SIG|${dateISO}|${amount}|${direction}|${contractor}|${title}`;
+    }
+>>>>>>> a77be8f (Auto-update: Fix ZESTAWIENIA Firebase integrity)
     const baseHash = await hashKey(base);
 
     if (occurrenceIndex > 0) {
@@ -171,6 +192,7 @@
         return { success: false, error: this.errorMessage };
       }
 
+<<<<<<< HEAD
       // Indeks istniejących rekordów po polu signature (aby zachować istniejące klucze Firebase)
       const existingBySignature = new Map();
       for (const [key, rec] of Object.entries(existing || {})) {
@@ -178,6 +200,14 @@
           if (!existingBySignature.has(rec.signature)) {
             existingBySignature.set(rec.signature, key);
           }
+=======
+      // Indeks istniejących rekordów po bezpiecznym kluczu Firebase (safeId),
+      // aby nie tworzyć duplikatów i nie nadpisać istniejących transakcji.
+      const existingByKey = new Map();
+      for (const [key, rec] of Object.entries(existing || {})) {
+        if (rec && rec.id) {
+          existingByKey.set(rec.id, key);
+>>>>>>> a77be8f (Auto-update: Fix ZESTAWIENIA Firebase integrity)
         }
       }
 
@@ -208,7 +238,12 @@
 
       results.uniqueLocalCount = baseIdOccurrences.size;
 
+<<<<<<< HEAD
       // Przydziel końcowe safeId z indeksem wystąpienia dla duplikatów
+=======
+      // Przydziel końcowe safeId z indeksem wystąpienia dla duplikatów.
+      // Nie używamy nazwy pliku CSV w kluczu — tylko identyfikator ekonomiczny (TXID/SIG), kwotę i kierunek.
+>>>>>>> a77be8f (Auto-update: Fix ZESTAWIENIA Firebase integrity)
       const occurrenceCounter = new Map();
       const txWithSafeId = [];
 
@@ -218,9 +253,15 @@
 
         let safeId;
 
+<<<<<<< HEAD
         // Zachowaj istniejący klucz Firebase jeśli rekord już tam jest (po signature)
         const sig = t.signature || '';
         const existingKey = existingBySignature.get(sig);
+=======
+        // Jeśli ten sam safeId już istnieje w Firebase, zachowaj istniejący klucz (nie nadpisuj).
+        // W przypadku wielu wystąpień tego samego baseId użyj indeksu wystąpienia.
+        const existingKey = existingByKey.get(baseId);
+>>>>>>> a77be8f (Auto-update: Fix ZESTAWIENIA Firebase integrity)
         if (existingKey && !assignedExistingKeys.has(existingKey)) {
           safeId = existingKey;
           assignedExistingKeys.add(existingKey);
@@ -262,13 +303,12 @@
           updatedAt: new Date().toISOString(),
         };
 
+        // Kontrola istnienia przed zapisem:
+        // - jeśli safeId już istnieje w Firebase → nie nadpisuj, tylko pomiń (skip)
+        // - jeśli nie istnieje → nowy rekord (toSet)
+        // Brak aktualizacji istniejących transakcji, brak ponownego zapisu pod losowym kluczem.
         if (existing[safeId]) {
-          if (JSON.stringify(existing[safeId]) !== JSON.stringify(record)) {
-            toUpdate[safeId] = record;
-            results.updateCount++;
-          } else {
-            results.skipCount++;
-          }
+          results.skipCount++;
         } else {
           toSet[safeId] = record;
           results.newCount++;
@@ -336,6 +376,7 @@
   };
 
   // Weryfikacja kompletności synchronizacji: porównuje lokalne transakcje z Firebase
+  // po identyfikatorach transakcji (TXID, a potem pełna sygnatura SIG) — nie wyłącznie po kluczach Firebase.
   ZESTAWIENIA_FB.verifySync = async function(localTransactions, bankName) {
     if (!this.ready) return { success: false, error: "Firebase niegotowy" };
     try {
@@ -348,6 +389,7 @@
       const localCount = localTransactions.length;
       const firebaseCount = firebaseKeys.length;
 
+<<<<<<< HEAD
       // Generuj ID dla wszystkich lokalnych transakcji (tak samo jak w syncTransactions)
       const txWithBaseId = [];
       const baseIdOccurrences = new Map();
@@ -366,29 +408,60 @@
         occurrenceCounter.set(baseId, idx + 1);
         const safeId = baseIdOccurrences.get(baseId) > 1 ? `${baseId}_${idx}` : baseId;
         localBySafeId.set(safeId, t);
+=======
+      // Indeksuj Firebase po identyfikatorze integralności (TXID lub sygnatura),
+      // aby wykryć brakujące i extra niezależnie od kluczy Firebase.
+      const fbByKey = new Map();
+      for (const [key, rec] of Object.entries(firebaseData || {})) {
+        if (!rec) continue;
+        const ik = integrityKey(rec);
+        if (!fbByKey.has(ik.key)) fbByKey.set(ik.key, []);
+        fbByKey.get(ik.key).push({ firebaseKey: key, ...rec });
+>>>>>>> a77be8f (Auto-update: Fix ZESTAWIENIA Firebase integrity)
       }
 
       const missingFromFirebase = [];
       const presentInFirebase = [];
       const mismatchedData = [];
 
-      for (const [safeId, t] of localBySafeId.entries()) {
-        if (firebaseData[safeId]) {
-          presentInFirebase.push({ safeId, local: t, firebase: firebaseData[safeId] });
-          const fbRec = firebaseData[safeId];
-          const sameAmount = Math.abs((fbRec.amount || 0) - (t.amount || 0)) < 0.01;
-          const sameTitle = (fbRec.title || '') === (t.title || '');
-          const sameContractor = (fbRec.contractorCanon || '') === (t.contractorCanon || '');
-          const sameDate = (fbRec.dateISO || '') === (t.date ? t.date.toISOString() : '');
-          if (!(sameAmount && sameTitle && sameContractor && sameDate)) {
-            mismatchedData.push({ safeId, local: t, firebase: fbRec });
-          }
+      for (const t of localTransactions) {
+        const ik = integrityKey(t);
+        const fbRecs = fbByKey.get(ik.key) || [];
+        if (fbRecs.length === 0) {
+          missingFromFirebase.push({ local: t, reason: 'Rekord oczekiwany nie znaleziony w Firebase (brak odpowiedniego identyfikatora)' });
+        } else if (fbRecs.length > 1) {
+          // Ten sam identyfikator pod wieloma kluczami Firebase -> duplikat techniczny
+          mismatchedData.push({ local: t, firebase: fbRecs[0], reason: 'Ten sam identyfikator transakcji zapisany pod wieloma kluczami Firebase' });
         } else {
-          missingFromFirebase.push({ safeId, local: t });
+          const fb = fbRecs[0];
+          presentInFirebase.push({ local: t, firebase: fb });
+          const lc = toCanonicalRecord(t);
+          const fc = toCanonicalRecord(fb);
+          const same =
+            lc.amount === fc.amount &&
+            lc.dateTx === fc.dateTx &&
+            lc.dateBook === fc.dateBook &&
+            lc.contractor === fc.contractor &&
+            lc.title === fc.title &&
+            lc.currency === fc.currency &&
+            lc.direction === fc.direction;
+          if (!same) {
+            mismatchedData.push({ local: t, firebase: fb, reason: 'Ten sam identyfikator transakcji, ale różne dane ekonomiczne' });
+          }
         }
       }
 
-      const extraInFirebase = firebaseKeys.filter(k => !localBySafeId.has(k));
+      // Extra w Firebase: rekordy których identyfikator nie występuje w zbiorze lokalnym
+      const localKeys = new Set();
+      for (const t of localTransactions) {
+        localKeys.add(integrityKey(t).key);
+      }
+      const extraInFirebase = [];
+      for (const [key, fbRecs] of fbByKey) {
+        if (!localKeys.has(key)) {
+          extraInFirebase.push(...fbRecs.map(fb => ({ firebaseKey: fb.firebaseKey, record: fb, reason: 'Rekord w Firebase bez odpowiednika w zbiorze lokalnym (CSV)' })));
+        }
+      }
 
       const complete = missingFromFirebase.length === 0 && mismatchedData.length === 0;
 
@@ -396,14 +469,19 @@
         success: complete,
         localCount,
         firebaseCount,
+<<<<<<< HEAD
         uniqueLocalCount: localBySafeId.size,
+=======
+        uniqueLocalCount: localKeys.size,
+        uniqueFirebaseCount: fbByKey.size,
+>>>>>>> a77be8f (Auto-update: Fix ZESTAWIENIA Firebase integrity)
         missingFromFirebaseCount: missingFromFirebase.length,
         presentInFirebaseCount: presentInFirebase.length,
         mismatchedCount: mismatchedData.length,
         extraInFirebaseCount: extraInFirebase.length,
         missingFromFirebase,
         mismatchedData,
-        extraInFirebaseKeys: extraInFirebase,
+        extraInFirebaseKeys: extraInFirebase.map(e => e.firebaseKey),
         complete
       };
     } catch (e) {
@@ -768,10 +846,181 @@ window.__integrityStats = {
   lastSync: null
 };
 
+<<<<<<< HEAD
+=======
+// Identyfikator integralności transakcji: TXID ma priorytet, potem pełna sygnatura SIG.
+// Klucz jest używany do porównania zbiorów (lokalne/CSV vs Firebase), nie jako klucz Firebase.
+function integrityKey(record) {
+  const canon = toCanonicalRecord(record);
+  if (canon.txId) {
+    return { type: 'TXID', key: `TXID:${canon.txId}|${canon.amount}|${canon.direction}` };
+  }
+  const sig = generateSignature(record);
+  return { type: sig.type, key: sig.value };
+}
+
+// Porównuje zbiory identyfikatorów transakcji (lokalne/CSV vs Firebase) i zwraca
+// szczegółowy raport integralności. Nie porównuje wyłącznie liczb rekordów.
+function computeIntegrity() {
+  const localRows = allRows || [];
+  const fbRows = window.__firebaseActual || [];
+
+  // Indeksuj lokalne po kluczu integralności
+  const localByKey = new Map();
+  for (const r of localRows) {
+    const ik = integrityKey(r);
+    if (!localByKey.has(ik.key)) localByKey.set(ik.key, []);
+    localByKey.get(ik.key).push(r);
+  }
+
+  // Indeksuj Firebase po kluczu integralności
+  const fbByKey = new Map();
+  for (const r of fbRows) {
+    const ik = integrityKey(r);
+    if (!fbByKey.has(ik.key)) fbByKey.set(ik.key, []);
+    fbByKey.get(ik.key).push(r);
+  }
+
+  const missingRecords = [];   // oczekiwane, których nie ma w Firebase
+  const extraRecords = [];     // w Firebase bez odpowiednika w oczekiwanym zbiorze
+  const duplicateRecords = []; // technicznie powielone (ten sam klucz ≥2 razy po jednej stronie)
+  const ambiguousRecords = []; // ten sam identyfikator, ale różne dane ekonomiczne
+  const signatureCollisions = []; // różne transakcje z kolidującą sygnaturą SIG
+
+  // Lokalne vs Firebase: brakujące, niezgodne, duplikaty po stronie Firebase
+  for (const [key, localRecs] of localByKey) {
+    const fbRecs = fbByKey.get(key) || [];
+    if (fbRecs.length === 0) {
+      missingRecords.push(...localRecs.map(r => ({
+        record: r, firebaseKey: null,
+        reason: 'Rekord oczekiwany (CSV) nie został znaleziony w Firebase'
+      })));
+    } else if (fbRecs.length > 1) {
+      // Ten sam identyfikator transakcji pod wieloma kluczami Firebase -> duplikat techniczny
+      duplicateRecords.push(...fbRecs.map(fb => ({
+        record: localRecs[0], firebaseKey: fb._firebaseKey || null,
+        reason: 'Ten sam identyfikator transakcji zapisany pod wieloma kluczami Firebase'
+      })));
+    } else {
+      const fb = fbRecs[0];
+      const lc = toCanonicalRecord(localRecs[0]);
+      const fc = toCanonicalRecord(fb);
+      const same =
+        lc.amount === fc.amount &&
+        lc.dateTx === fc.dateTx &&
+        lc.dateBook === fc.dateBook &&
+        lc.contractor === fc.contractor &&
+        lc.title === fc.title &&
+        lc.currency === fc.currency &&
+        lc.direction === fc.direction;
+      if (!same) {
+        ambiguousRecords.push({
+          record: localRecs[0], firebaseKey: fb._firebaseKey || null,
+          reason: 'Ten sam identyfikator transakcji, ale różne dane ekonomiczne (kwota/kierunek/dane kontrahenta/tytuł)'
+        });
+      }
+    }
+  }
+
+  // Extra: w Firebase, których nie ma w zbiorze oczekiwanym (CSV/lokalnym)
+  for (const [key, fbRecs] of fbByKey) {
+    if (!localByKey.has(key)) {
+      extraRecords.push(...fbRecs.map(fb => ({
+        record: fb, firebaseKey: fb._firebaseKey || null,
+        reason: 'Rekord w Firebase bez odpowiednika w zbiorze oczekiwanym (CSV)'
+      })));
+    }
+  }
+
+  // Duplikaty techniczne po stronie lokalnej (allRows) — ten sam klucz ≥2 razy
+  for (const [key, recs] of localByKey) {
+    if (recs.length > 1) {
+      duplicateRecords.push(...recs.map(r => ({
+        record: r, firebaseKey: r._firebaseKey || null,
+        reason: 'Ten sam identyfikator transakcji występuje wielokrotnie w zbiorze lokalnym (CSV)'
+      })));
+    }
+  }
+
+  // Kolizje sygnatur SIG: różne transakcje (różny TXID) z tą samą sygnaturą zastępczą
+  const sigToTxIds = new Map();
+  const allForSig = [...localRows, ...fbRows];
+  for (const r of allForSig) {
+    const ik = integrityKey(r);
+    if (ik.type === 'SIG') {
+      if (!sigToTxIds.has(ik.key)) sigToTxIds.set(ik.key, new Set());
+      sigToTxIds.get(ik.key).add(r.transactionId || r._transactionId || '(brak TXID)');
+    }
+  }
+  for (const [sigKey, txIds] of sigToTxIds) {
+    if (txIds.size > 1) {
+      const colliding = allForSig.filter(r => {
+        const k = integrityKey(r);
+        return k.type === 'SIG' && k.key === sigKey;
+      });
+      signatureCollisions.push(...colliding.map(r => ({
+        record: r, firebaseKey: r._firebaseKey || null,
+        reason: `Kolizja sygnatury SIG — różne transakcje (${[...txIds].join(', ')}) mają tę samą sygnaturę zastępczą`
+      })));
+    }
+  }
+
+  return {
+    localCount: localRows.length,
+    firebaseCount: fbRows.length,
+    uniqueLocalCount: localByKey.size,
+    uniqueFirebaseCount: fbByKey.size,
+    missingRecords,
+    extraRecords,
+    duplicateRecords,
+    ambiguousRecords,
+    signatureCollisions,
+    missingCount: missingRecords.length,
+    extraCount: extraRecords.length,
+    duplicateCount: duplicateRecords.length,
+    ambiguousCount: ambiguousRecords.length,
+    collisionCount: signatureCollisions.length,
+    errorCount: 0,
+    status: (missingRecords.length === 0 && extraRecords.length === 0 && duplicateRecords.length === 0 && ambiguousRecords.length === 0 && signatureCollisions.length === 0) ? 'OK' : 'NIEZGODNOŚĆ'
+  };
+}
+
+// Formatuje pojedynczy rekord do wyświetlenia w szczegółach kontroli integralności
+function integrityRecordDetail(rec, firebaseKey, reason) {
+  const r = rec.record || rec;
+  const fk = rec.firebaseKey !== undefined ? rec.firebaseKey : firebaseKey;
+  const sig = generateSignature(r);
+  const canon = toCanonicalRecord(r);
+  const txId = r.transactionId || r._transactionId || canon.txId || '(brak)';
+  const dateOp = r.dateRaw || canon.dateTx || '(BRAK)';
+  const dateBook = r.dateBook || canon.dateBook || '(BRAK)';
+  const amount = r.amount != null ? r.amount : (canon.amount === 'BRAK' ? 0 : parseFloat(canon.amount));
+  const amountStr = (amount >= 0 ? '+' : '-') + formatPLN(Math.abs(amount));
+  return `
+    <div style="margin:4px 0; padding:8px; background:#1e293b; border:1px solid #334155; border-radius:6px; font-size:0.78rem;">
+      <div style="color:#94a3b8; font-size:0.7rem; text-transform:uppercase; letter-spacing:0.05em;">powód: ${escHtml(reason)}</div>
+      <div style="display:grid; grid-template-columns: 1fr 1fr; gap:6px 12px; margin-top:4px; font-size:0.8rem;">
+        <div><b>Klucz Firebase:</b> <span class="mono" style="color:#bbf7d0;">${escHtml(fk || '(brak)')}</span></div>
+        <div><b>TXID:</b> <span class="mono" style="color:#fde68a;">${escHtml(txId)}</span></div>
+        <div><b>Data operacji:</b> ${escHtml(dateOp)}</div>
+        <div><b>Data księgowania:</b> ${escHtml(dateBook)}</div>
+        <div><b>Kwota ze znakiem:</b> <span class="${amount >= 0 ? 'pos' : 'neg'}">${escHtml(amountStr)}</span></div>
+        <div><b>Waluta:</b> ${escHtml(r.currency || canon.currency || 'PLN')}</div>
+        <div><b>Kontrahent:</b> ${escHtml(r.contractor || r.contractorRaw || canon.contractor || '(brak)')}</div>
+        <div><b>Tytuł:</b> ${escHtml(r.title || '(brak)')}</div>
+        <div><b>Sygnatura:</b> <span class="mono" style="color:#a78bfa; font-size:0.72rem;">${escHtml(sig.value)}</span></div>
+        <div><b>Typ sygnatury:</b> ${escHtml(sig.type)}</div>
+      </div>
+    </div>
+  `;
+}
+
+>>>>>>> a77be8f (Auto-update: Fix ZESTAWIENIA Firebase integrity)
 function renderIntegrityPanel() {
   const panel = document.getElementById('integrityPanel');
   const summary = document.getElementById('integritySummary');
   const details = document.getElementById('integrityDetails');
+<<<<<<< HEAD
   const s = window.__integrityStats;
 
   if (!panel || !summary || !details) return;
@@ -797,6 +1046,73 @@ function renderIntegrityPanel() {
     <strong>Data ostatniej poprawnej synchronizacji:</strong> ${s.lastSync ? new Date(s.lastSync).toLocaleString('pl-PL') : '—'}<br>
     <strong>Różnica lokalne − Firebase:</strong> ${s.localCount - s.firebaseCount}
   `;
+=======
+  if (!panel || !summary || !details) return;
+
+  panel.classList.remove('hidden');
+  const rep = computeIntegrity();
+  const s = window.__integrityStats;
+
+  const anyProblem = rep.missingCount > 0 || rep.extraCount > 0 || rep.duplicateCount > 0 || rep.ambiguousCount > 0 || rep.collisionCount > 0;
+  panel.className = 'diagnostic ' + (anyProblem ? 'warn' : 'ok');
+
+  // Aktualizuj statystyki z rzeczywistych danych
+  window.__integrityStats.localCount = rep.localCount;
+  window.__integrityStats.firebaseCount = rep.firebaseCount;
+  window.__integrityStats.missingCount = rep.missingCount;
+  window.__integrityStats.extraCount = rep.extraCount;
+  window.__integrityStats.duplicateCount = rep.duplicateCount;
+  window.__integrityStats.ambiguousCount = rep.ambiguousCount;
+  window.__integrityStats.collisionCount = rep.collisionCount;
+  window.__integrityStats.errorCount = rep.errorCount;
+  window.__integrityStats.status = rep.status;
+
+  summary.innerHTML = `
+    <strong>Lokalnie:</strong> ${rep.localCount} rekordów ·
+    <strong>Firebase:</strong> ${rep.firebaseCount} rekordów ·
+    <strong>Unikalne (lokalnie):</strong> ${rep.uniqueLocalCount} ·
+    <strong>Unikalne (Firebase):</strong> ${rep.uniqueFirebaseCount} ·
+    <span style="color:#f87171;"><b>Brakujące:</b> ${rep.missingCount}</span> ·
+    <span style="color:#f87171;"><b>Extra:</b> ${rep.extraCount}</span> ·
+    <span style="color:#facc15;"><b>Duplikaty:</b> ${rep.duplicateCount}</span> ·
+    <span style="color:#facc15;"><b>Niejednoznaczne:</b> ${rep.ambiguousCount}</span> ·
+    <span style="color:#f87171;"><b>Kolizje SIG:</b> ${rep.collisionCount}</span> ·
+    <strong>Ostatnia sync:</strong> ${s.lastSync ? new Date(s.lastSync).toLocaleString('pl-PL') : '—'}
+  `;
+
+  let detailsHtml = `<strong>Porównanie zbiorów identyfikatorów (TXID → sygnatura SIG):</strong><br>`;
+  detailsHtml += `• Rekordy w modelu lokalnym (CSV/import): <b>${rep.localCount}</b> (unikalnych: <b>${rep.uniqueLocalCount}</b>)<br>`;
+  detailsHtml += `• Rekordy w Firebase (notatnik_mamy/bank_data/transactions/MIXED): <b>${rep.firebaseCount}</b> (unikalnych: <b>${rep.uniqueFirebaseCount}</b>)<br>`;
+  detailsHtml += `• Status integralności: <span style="color:${anyProblem ? '#f87171' : '#4ade80'}"><b>${rep.status}</b></span><br>`;
+  detailsHtml += `• Różnica (lokalne − Firebase): <b>${rep.localCount - rep.firebaseCount}</b> rekordów<br>`;
+  detailsHtml += `• Błędy zapisu: <b>${rep.errorCount}</b><br><br>`;
+
+  if (!anyProblem) {
+    detailsHtml += `<span style="color:#4ade80;">✅ Brak rozbieżności integralności — zbiory identyfikatorów są zgodne.</span>`;
+  } else {
+    detailsHtml += `<details style="margin-top:8px;"><summary style="color:#facc15; cursor:pointer;">🔍 Brakujące w Firebase (${rep.missingCount})</summary>`;
+    detailsHtml += rep.missingRecords.map(r => integrityRecordDetail(r, r.firebaseKey, r.reason)).join('');
+    detailsHtml += `</details>`;
+
+    detailsHtml += `<details style="margin-top:8px;"><summary style="color:#f87171; cursor:pointer;">➕ Extra w Firebase (${rep.extraCount})</summary>`;
+    detailsHtml += rep.extraRecords.map(r => integrityRecordDetail(r, r.firebaseKey, r.reason)).join('');
+    detailsHtml += `</details>`;
+
+    detailsHtml += `<details style="margin-top:8px;"><summary style="color:#facc15; cursor:pointer;">🔁 Duplikaty techniczne (${rep.duplicateCount})</summary>`;
+    detailsHtml += rep.duplicateRecords.map(r => integrityRecordDetail(r, r.firebaseKey, r.reason)).join('');
+    detailsHtml += `</details>`;
+
+    detailsHtml += `<details style="margin-top:8px;"><summary style="color:#facc15; cursor:pointer;">❓ Niejednoznaczne (${rep.ambiguousCount})</summary>`;
+    detailsHtml += rep.ambiguousRecords.map(r => integrityRecordDetail(r, r.firebaseKey, r.reason)).join('');
+    detailsHtml += `</details>`;
+
+    detailsHtml += `<details style="margin-top:8px;"><summary style="color:#f87171; cursor:pointer;">💥 Kolizje sygnatur SIG (${rep.collisionCount})</summary>`;
+    detailsHtml += rep.signatureCollisions.map(r => integrityRecordDetail(r, r.firebaseKey, r.reason)).join('');
+    detailsHtml += `</details>`;
+  }
+
+  details.innerHTML = detailsHtml;
+>>>>>>> a77be8f (Auto-update: Fix ZESTAWIENIA Firebase integrity)
 }
 
 // ==================== PARSOWANIE DAT (odporne) ====================
@@ -905,17 +1221,26 @@ function normalizeDate(raw) {
 }
 
 // Konwertuje dowolny rekord (CSV lub Firebase) do wspólnego modelu kanonicznego
-// używanego wyłącznie do porównania deduplikacji. Nie zmienia oryginalnego rekordu.
+// używanego wyłącznie do porównania deduplikacji i kontroli integralności.
+// Nie zmienia oryginalnego rekordu. Nie używa nazwy pliku CSV jako identyfikatora
+// ekonomicznego transakcji — tylko jako uzupełniającego źródła danych.
 function toCanonicalRecord(record) {
   if (!record) return null;
 
-  // transactionId: preferuj pole transactionId, potem _transactionId
-  const txId = record.transactionId || record._transactionId || '';
+  // transactionId: stabilny identyfikator bankowy (preferuj transactionId, potem _transactionId)
+  const txId = String(record.transactionId || record._transactionId || '').trim();
 
+<<<<<<< HEAD
   // bank: preferuj source (nazwa pliku źródłowego), potem bank, potem _firebaseBank.
   // source jest wspólne dla rekordów CSV i Firebase (nazwa pliku), co zapewnia
   // stabilne dopasowanie TXID podczas deduplikacji między importem CSV a danymi z Firebase.
   const bank = record.source || record.bank || record._firebaseBank || 'UNKNOWN';
+=======
+  // bank: nazwa banku/źródła wyłącznie do kontekstu, NIE jako identyfikator ekonomiczny.
+  // Dla dopasowania TXID decyduje samo txId. source (nazwa pliku) jest ignorowane
+  // przy wyznaczaniu tożsamości transakcji.
+  const bank = String(record.bank || record._firebaseBank || record.source || 'UNKNOWN').trim();
+>>>>>>> a77be8f (Auto-update: Fix ZESTAWIENIA Firebase integrity)
 
   // dateTx: data operacji
   const dateTx = normalizeDate(record.dateRaw || record.dateTx || record.date || '');
@@ -923,6 +1248,13 @@ function toCanonicalRecord(record) {
   // dateBook: data księgowania — tylko jeśli faktycznie obecna.
   // Brak fallbacku do `date`, aby sygnatura była identyczna po obu stronach (CSV i Firebase).
   const dateBook = normalizeDate(record.dateBook || '');
+<<<<<<< HEAD
+=======
+
+  // direction: kierunek kwoty (IN / OUT) — nie traktuj +500 i -500 jako tej samej operacji.
+  const amountRaw = record.amount != null ? record.amount : 0;
+  const direction = Number(amountRaw) >= 0 ? 'IN' : 'OUT';
+>>>>>>> a77be8f (Auto-update: Fix ZESTAWIENIA Firebase integrity)
 
   // contractor: znormalizowana nazwa kontrahenta
   const contractor = normalizeText(record.contractor || record.contractorRaw || '');
@@ -930,63 +1262,101 @@ function toCanonicalRecord(record) {
   // title: znormalizowany tytuł
   const title = normalizeText(record.title || record.transactionTitle || '');
 
-  // amount: znormalizowana kwota ze znakiem
+  // amount: znormalizowana kwota ze znakiem (zachowuje znak)
   const amount = normalizeAmount(record.amount);
 
   // currency: waluta, domyślnie PLN
   const currency = (record.currency || 'PLN').toUpperCase();
+
+  // account: numer rachunku jeśli występuje (stabilne identyfikatory źródłowe)
+  const account = String(record.account || record.accountNumber || record.nrRachunku || '').trim();
 
   return {
     txId,
     bank,
     dateTx,
     dateBook,
+    direction,
     contractor,
     title,
     amount,
     currency,
+    account,
   };
 }
 
-// Generuje sygnaturę transakcji dla dedukplikacji na podstawie kanonicznego modelu.
-// Poziom A: TXID z bankiem (jeśli dostępny stabilny identyfikator bankowy)
+// Generuje sygnaturę transakcji dla deduplikacji na podstawie kanonicznego modelu.
+// Poziom A: TXID z bankiem, kwotą i kierunkiem (jeśli dostępny stabilny identyfikator bankowy)
 // Poziom B: SIG z polami danych (bez nazwy pliku, bez ścieżki importu)
 function generateSignature(record) {
   const canon = toCanonicalRecord(record);
 
-  // Poziom A: TXID
+  // Poziom A: TXID — zawiera txId, kwotę i kierunek, aby różne operacje o tym samym
+  // numerze referencyjnym (np. +200 i -200) nie były mylone z duplikatem.
   if (canon.txId) {
-    return { type: 'TXID', value: `TXID:${canon.bank}|${canon.txId}` };
+    return { type: 'TXID', value: `TXID:${canon.txId}|${canon.amount}|${canon.direction}` };
   }
 
   // Poziom B: SIG (sygnatura zastępcza bez nazwy pliku, bez ścieżki importu)
   return {
     type: 'SIG',
-    value: `SIG:${canon.dateTx}|${canon.dateBook}|${canon.contractor}|${canon.title}|${canon.amount}|${canon.currency}`
+    value: `SIG:${canon.dateTx}|${canon.dateBook}|${canon.contractor}|${canon.title}|${canon.amount}|${canon.currency}|${canon.direction}`
   };
 }
 
 // Porównuje dwa rekordy i zwraca wynik: IDENTICAL | NEW | AMBIGUOUS
-// IDENTICAL = pewny duplikat (ten sam TXID lub identyczna sygnatura SIG)
-// NEW = nowa transakcja (brak dopasowania)
+// IDENTICAL = pewny duplikat (ten sam TXID z takimi samymi danymi ekonomicznymi lub identyczna sygnatura SIG)
+// NEW = nowa transakcja (brak dopasowania, lub ten sam TXID ale inna kwota/kierunek = inna operacja)
 // AMBIGUOUS = nie można jednoznacznie ustalić tożsamości (wiele kandydatów lub częściowe dopasowanie)
 function compareTransactions(existingRows, candidate) {
   const candSig = generateSignature(candidate);
+  const candCanon = toCanonicalRecord(candidate);
 
-  // Poziom A: TXID
+  // Poziom A: TXID — stabilny identyfikator bankowy
   if (candSig.type === 'TXID' && candidate.transactionId) {
+    const txIdMatches = [];
     for (const r of existingRows) {
       const rCanon = toCanonicalRecord(r);
-      if (rCanon.txId && rCanon.txId === candidate.transactionId) {
-        if (rCanon.bank === candSig.value.split('|')[0].replace('TXID:', '')) {
-          return { result: 'IDENTICAL', matchedRecord: r, reason: `Ten sam identyfikator bankowy ${candidate.transactionId} w tym samym banku (${rCanon.bank})` };
-        }
+      if (rCanon.txId && rCanon.txId === candCanon.txId) {
+        txIdMatches.push(r);
       }
     }
-    return { result: 'NEW', matchedRecord: null, reason: 'Nowy identyfikator bankowy' };
+
+    if (txIdMatches.length === 0) {
+      return { result: 'NEW', matchedRecord: null, reason: 'Nowy identyfikator bankowy' };
+    }
+
+    // Sprawdź czy któryś z rekordów o tym samym TXID ma identyczne dane ekonomiczne.
+    // Ten sam TXID z inną kwotą/kierunkiem to INNA operacja, nie duplikat.
+    for (const r of txIdMatches) {
+      const rCanon = toCanonicalRecord(r);
+      const sameEconomic =
+        rCanon.amount === candCanon.amount &&
+        rCanon.direction === candCanon.direction &&
+        rCanon.dateTx === candCanon.dateTx &&
+        rCanon.contractor === candCanon.contractor &&
+        rCanon.title === candCanon.title &&
+        rCanon.currency === candCanon.currency;
+      if (sameEconomic) {
+        return { result: 'IDENTICAL', matchedRecord: r, reason: `Ten sam identyfikator bankowy ${candidate.transactionId} z identycznymi danymi ekonomicznymi` };
+      }
+    }
+
+    // Ten sam TXID ale różne dane ekonomiczne (np. przeciwne znaki kwoty) → nie duplikat.
+    if (txIdMatches.some(r => toCanonicalRecord(r).amount !== candCanon.amount || toCanonicalRecord(r).direction !== candCanon.direction)) {
+      return { result: 'NEW', matchedRecord: null, reason: `Ten sam identyfikator bankowy ${candidate.transactionId} ale inna kwota/kierunek — distintas operacje` };
+    }
+
+    // Częściowe dopasowanie TXID → niejednoznaczne
+    return {
+      result: 'AMBIGUOUS',
+      matchedRecord: txIdMatches[0],
+      reason: `Znaleziono ${txIdMatches.length} rekordów o tym samym identyfikatorze bankowym ${candidate.transactionId} z różnymi danymi — nie można jednoznacznie ustalić tożsamości`,
+      candidates: txIdMatches
+    };
   }
 
-  // Poziom B: SIG (sygnatura zastępcza bez nazwy pliku)
+  // Poziom B: SIG (sygnatura zastępcza bez nazwy pliku, bez ścieżki importu)
   const sigValue = candSig.value;
   const matches = [];
   for (const r of existingRows) {
@@ -1159,6 +1529,10 @@ function handleFiles(fileList) {
         encodingUsed = 'Windows-1250';
       }
       const res = parseCsv(text, file.name);
+
+      // Zbiór oczekiwanych rekordów CSV (źródło prawdy do kontroli integralności)
+      if (!window.__csvExpected) window.__csvExpected = [];
+      window.__csvExpected = window.__csvExpected.concat(res.rows);
 
       // Liczba rekordów w modelu lokalnym PRZED importem
       const localCountBefore = allRows.length;
@@ -1954,6 +2328,10 @@ function applyFirebaseSnapshot(data) {
   if (!data || Object.keys(data).length === 0) {
     document.getElementById('loadStatus').textContent = '';
     __firebaseRecordCount = 0;
+<<<<<<< HEAD
+=======
+    window.__firebaseActual = [];
+>>>>>>> a77be8f (Auto-update: Fix ZESTAWIENIA Firebase integrity)
     allRows = [];
     renderAll();
     renderAuditTab();
@@ -1975,6 +2353,12 @@ function applyFirebaseSnapshot(data) {
     }
   }
 
+<<<<<<< HEAD
+=======
+  // Migawka rzeczywistych danych z Firebase (tylko odczyt, do kontroli integralności)
+  window.__firebaseActual = allLoaded;
+
+>>>>>>> a77be8f (Auto-update: Fix ZESTAWIENIA Firebase integrity)
   // ZASTĄPUJ allRows danymi z Firebase (nie dopisuj)
   allRows = allLoaded;
 
