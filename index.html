@@ -626,6 +626,13 @@
     <span id="filterCount" class="status-chip"></span>
     <span id="loadStatus" class="status-chip"></span>
   </div>
+
+  <!-- ==================== KONTROLA INTEGRALNOŚCI ==================== -->
+  <div id="integrityPanel" class="diagnostic ok hidden" style="margin-bottom:14px;">
+    <h4 style="margin:0 0 8px 0; font-size:0.9rem;">📊 Kontrola integralności danych</h4>
+    <div id="integritySummary" style="font-size:0.85rem; margin-bottom:8px;"></div>
+    <div id="integrityDetails" style="font-size:0.8rem; max-height:150px; overflow-y:auto; background:#0f172a; padding:10px; border-radius:6px; border:1px solid #334155;"></div>
+  </div>
   <div class="stats-grid" id="kpis"></div>
   <div class="charts">
     <div class="card">
@@ -751,6 +758,47 @@ let allRows = [];        // {date, dateRaw, dateBook, contractor, contractorRaw,
 let charts = {};
 let selectedAuditContractor = null;
 
+// Statystyki integralności (wartości wynikają z rzeczywistych danych, nie wpisywane na sztywno)
+window.__integrityStats = {
+  localCount: 0,
+  firebaseCount: 0,
+  newCount: 0,
+  skippedCount: 0,
+  errorCount: 0,
+  lastSync: null
+};
+
+function renderIntegrityPanel() {
+  const panel = document.getElementById('integrityPanel');
+  const summary = document.getElementById('integritySummary');
+  const details = document.getElementById('integrityDetails');
+  const s = window.__integrityStats;
+
+  if (!panel || !summary || !details) return;
+
+  panel.classList.remove('hidden');
+  panel.className = 'diagnostic ok';
+
+  summary.innerHTML = `
+    <strong>Lokalnie:</strong> ${s.localCount} rekordów ·
+    <strong>Firebase:</strong> ${s.firebaseCount} rekordów ·
+    <strong>Nowe (ostatni import):</strong> +${s.newCount} ·
+    <strong>Pominięte duplikaty:</strong> ${s.skippedCount} ·
+    <strong>Błędy zapisu:</strong> ${s.errorCount} ·
+    <strong>Ostatnia sync:</strong> ${s.lastSync ? new Date(s.lastSync).toLocaleString('pl-PL') : '—'}
+  `;
+
+  details.innerHTML = `
+    <strong>Rekordy lokalne (allRows):</strong> ${s.localCount}<br>
+    <strong>Rekordy w Firebase (transactions/MIXED):</strong> ${s.firebaseCount}<br>
+    <strong>Nowe transakcje z ostatniego importu:</strong> ${s.newCount}<br>
+    <strong>Duplikaty pominięte (nie dodano):</strong> ${s.skippedCount}<br>
+    <strong>Błędy zapisu w Firebase:</strong> ${s.errorCount}<br>
+    <strong>Data ostatniej poprawnej synchronizacji:</strong> ${s.lastSync ? new Date(s.lastSync).toLocaleString('pl-PL') : '—'}<br>
+    <strong>Różnica lokalne − Firebase:</strong> ${s.localCount - s.firebaseCount}
+  `;
+}
+
 // ==================== PARSOWANIE DAT (odporne) ====================
 function parseDatePL(raw) {
   if (!raw) return null;
@@ -864,8 +912,10 @@ function toCanonicalRecord(record) {
   // transactionId: preferuj pole transactionId, potem _transactionId
   const txId = record.transactionId || record._transactionId || '';
 
-  // bank: preferuj pole bank, potem source, potem _firebaseBank
-  const bank = record.bank || record.source || record._firebaseBank || 'UNKNOWN';
+  // bank: preferuj source (nazwa pliku źródłowego), potem bank, potem _firebaseBank.
+  // source jest wspólne dla rekordów CSV i Firebase (nazwa pliku), co zapewnia
+  // stabilne dopasowanie TXID podczas deduplikacji między importem CSV a danymi z Firebase.
+  const bank = record.source || record.bank || record._firebaseBank || 'UNKNOWN';
 
   // dateTx: data operacji
   const dateTx = normalizeDate(record.dateRaw || record.dateTx || record.date || '');
@@ -1358,6 +1408,12 @@ async function autoSyncAfterImport() {
 
     window.ZESTAWIENIA_FB.lastSync = new Date().toISOString();
     window.ZESTAWIENIA_FB.status = allOk ? "synced" : "partial";
+    // Aktualizuj statystyki integralności z rzeczywistych danych synchronizacji
+    window.__integrityStats.lastSync = window.ZESTAWIENIA_FB.lastSync;
+    window.__integrityStats.localCount = allRows.length;
+    window.__integrityStats.firebaseCount = verify.firebaseCount;
+    window.__integrityStats.errorCount = result.errorCount;
+    renderIntegrityPanel();
     // sync_metadata.transactionCount = liczba lokalnych transakcji (cel: wszystkie zapisane)
     await window.ZESTAWIENIA_FB.ref("sync_metadata").set({ lastSync: window.ZESTAWIENIA_FB.lastSync, transactionCount: allRows.length, firebaseCount: verify.firebaseCount, missingFromFirebase: verify.missingFromFirebaseCount, status: window.ZESTAWIENIA_FB.status, updatedAt: new Date().toISOString() });
   } catch (e) {
@@ -1387,6 +1443,10 @@ async function verifySyncNow() {
       statusEl.textContent = `Firebase: OK — kompletne (${verify.firebaseCount} rekordów potwierdzonych)`;
       statusEl.style.background = "#14532d";
       statusEl.style.color = "#bbf7d0";
+      // Aktualizuj statystyki integralności z wyniku weryfikacji
+      window.__integrityStats.firebaseCount = verify.firebaseCount;
+      window.__integrityStats.localCount = verify.localCount;
+      renderIntegrityPanel();
       alert(`✅ Synchronizacja kompletna:\n• Lokalnie: ${verify.localCount} transakcji (${verify.uniqueLocalCount} unikalnych)\n• W Firebase: ${verify.firebaseCount} rekordów\n• Wszystkie potwierdzone`);
     } else {
       statusEl.textContent = `Firebase: ⚠ niekompletne — brakuje ${verify.missingFromFirebaseCount ?? 0} z ${verify.localCount}`;
@@ -1447,6 +1507,13 @@ dz.addEventListener('drop', e => { e.preventDefault(); dz.classList.remove('drag
 
 function clearData() {
   allRows = []; charts = {}; selectedFamilyPerson = null;
+  // Reset statystyk integralności
+  window.__integrityStats.localCount = 0;
+  window.__integrityStats.firebaseCount = 0;
+  window.__integrityStats.newCount = 0;
+  window.__integrityStats.skippedCount = 0;
+  window.__integrityStats.errorCount = 0;
+  window.__integrityStats.lastSync = null;
   document.getElementById('loadedFiles').innerHTML = '';
   document.getElementById('loadStatus').textContent = '';
   document.getElementById('diagnosticBox').className = 'diagnostic bad hidden';
@@ -1459,6 +1526,7 @@ function clearData() {
   charts = {};
   renderAuditTab();
   renderExtractor();
+  renderIntegrityPanel();
 }
 // ==================== RENDER / WYKRESY ====================
 function openTab(name, btn) {
@@ -1559,6 +1627,9 @@ function renderAll() {
   const uniqCats = [...new Set(allRows.map(r => r.finalCategory || r.category))].sort();
   console.log('[DIAG] unikalne kategorie:', uniqCats.length, uniqCats);
   console.log('[DIAG] filtr kat=', catF, 'kontr=', conF, '-> wierszy:', filtered.length, 'z', allRows.length);
+  // Utrzymaj panel integralności aktualny przy każdym renderze
+  window.__integrityStats.localCount = allRows.length;
+  renderIntegrityPanel();
 }
 function applyFilters() {
   renderAll();
@@ -1864,18 +1935,67 @@ function firebaseRecordToLocal(fbRecord, firebaseKey, bankName) {
 
 let __firebaseLoaded = false;   // flaga: dane z Firebase zostały już wczytane raz
 let __firebaseRecordCount = 0;  // rzeczywista liczba rekordów z Firebase
+let __firebaseUnsubscribe = null; // funkcja odpięcia listenera onValue
 
 function finishFirebaseLoad(count) {
   __firebaseRecordCount = count;
+  window.__integrityStats.firebaseCount = count;
+  window.__integrityStats.localCount = allRows.length;
   document.getElementById('loadStatus').textContent = count + ' operacji z Firebase';
   renderAll();
   renderAuditTab();
   renderExtractor();
+  renderIntegrityPanel();
   // NIE wywołuj autoSyncAfterImport — to byłoby zapis do Firebase
+}
+
+function applyFirebaseSnapshot(data) {
+  if (!data || Object.keys(data).length === 0) {
+    document.getElementById('loadStatus').textContent = '';
+    __firebaseRecordCount = 0;
+    allRows = [];
+    renderAll();
+    renderAuditTab();
+    renderExtractor();
+    return 0;
+  }
+
+  let allLoaded = [];
+  let totalCount = 0;
+
+  for (const [bankName, bankData] of Object.entries(data)) {
+    if (!bankData || typeof bankData !== 'object') continue;
+    for (const [firebaseKey, record] of Object.entries(bankData)) {
+      const local = firebaseRecordToLocal(record, firebaseKey, bankName);
+      if (local) {
+        allLoaded.push(local);
+        totalCount++;
+      }
+    }
+  }
+
+  // ZASTĄPUJ allRows danymi z Firebase (nie dopisuj)
+  allRows = allLoaded;
+
+  // Klasyfikuj wiersze które nie są zmapowane
+  allRows.forEach(r => {
+    if (!r.mapped) {
+      classifyAndSet(r);
+    }
+  });
+
+  __firebaseRecordCount = totalCount;
+  return totalCount;
 }
 
 async function loadTransactionsFromFirebase() {
   if (!window.ZESTAWIENIA_FB?.ready || !window.ZESTAWIENIA_FB.db) return;
+
+  // Odpięcie istniejącego listenera przed założeniem nowego (brak podwójnych subskrypcji)
+  if (__firebaseUnsubscribe) {
+    try { __firebaseUnsubscribe(); } catch (e) { console.warn("[ZESTAWIENIA] Błąd odpinania starego listenera Firebase:", e); }
+    __firebaseUnsubscribe = null;
+  }
 
   // Zapobiegnij wielokrotnemu wczytywaniu tych samych danych z Firebase
   if (__firebaseLoaded) {
@@ -1889,49 +2009,26 @@ async function loadTransactionsFromFirebase() {
 
   try {
     const transactionsRef = window.ZESTAWIENIA_FB.ref("transactions");
-    const snap = await transactionsRef.once("value");
-    const data = snap.val() || {};
 
-    if (!data || Object.keys(data).length === 0) {
-      statusEl.textContent = "Firebase połączony, ale lokalizacja transactions jest pusta";
+    // Nasłuch na żywo (onValue) zamiast jednorazowego once("value").
+    // Pierwsze wywołanie działa jak odczyt inicjalny, kolejne aktualizują widok po zmianach.
+    __firebaseUnsubscribe = transactionsRef.on("value", (snap) => {
+      const data = snap.val() || {};
+      const totalCount = applyFirebaseSnapshot(data);
+
+      __firebaseLoaded = true;
+
+      finishFirebaseLoad(totalCount);
+
+      statusEl.textContent = "Firebase: OK — pobrano " + totalCount + " transakcje";
+      statusEl.style.background = "#14532d";
+      statusEl.style.color = "#bbf7d0";
+    }, (error) => {
+      statusEl.textContent = "Firebase: błąd odczytu — " + (error?.message || String(error));
       statusEl.style.background = "#7f1d1d";
       statusEl.style.color = "#fecaca";
-      document.getElementById('loadStatus').textContent = '';
-      __firebaseLoaded = true;
-      return;
-    }
-
-    let allLoaded = [];
-    let totalCount = 0;
-
-    for (const [bankName, bankData] of Object.entries(data)) {
-      if (!bankData || typeof bankData !== 'object') continue;
-      for (const [firebaseKey, record] of Object.entries(bankData)) {
-        const local = firebaseRecordToLocal(record, firebaseKey, bankName);
-        if (local) {
-          allLoaded.push(local);
-          totalCount++;
-        }
-      }
-    }
-
-    // ZASTĄPUJ allRows danymi z Firebase (nie dopisuj)
-    allRows = allLoaded;
-
-    // Klasyfikuj wiersze które nie są zmapowane
-    allRows.forEach(r => {
-      if (!r.mapped) {
-        classifyAndSet(r);
-      }
+      console.error("[ZESTAWIENIA] Błąd odczytu z Firebase:", error);
     });
-
-    __firebaseLoaded = true;
-
-    finishFirebaseLoad(totalCount);
-
-    statusEl.textContent = "Firebase: OK — pobrano " + totalCount + " transakcje";
-    statusEl.style.background = "#14532d";
-    statusEl.style.color = "#bbf7d0";
 
   } catch (e) {
     statusEl.textContent = "Firebase: błąd odczytu — " + (e?.message || String(e));
@@ -1954,6 +2051,13 @@ function showImportReportSummary() {
   el.classList.remove('hidden');
 
   const localAfter = report.localRecordsAfter !== undefined ? report.localRecordsAfter : allRows.length;
+
+  // Zapisz statystyki importu do kontroli integralności
+  window.__integrityStats.localCount = allRows.length;
+  window.__integrityStats.newCount = report.newTransactions || 0;
+  window.__integrityStats.skippedCount = report.existingTransactions || 0;
+  window.__integrityStats.errorCount = report.errorRows || 0;
+  renderIntegrityPanel();
 
   summary.innerHTML = `
     <strong>${escHtml(report.fileName)}</strong>: ${report.totalRows} wierszy · 
