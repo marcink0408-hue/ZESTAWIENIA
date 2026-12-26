@@ -4,3 +4,4 @@ inspect*.ps1
 match_*.txt
 stats_*.txt
 archive/
+*export*.json

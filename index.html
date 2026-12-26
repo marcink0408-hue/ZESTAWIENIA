@@ -9,7 +9,6 @@
   <script src="https://www.gstatic.com/firebasejs/11.0.1/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/11.0.1/firebase-database-compat.js"></script>
   <script src="rules.js" onerror="window.__rulesLoadError=true; document.getElementById('rulesLoadStatus')?.classList.add('bad'); document.getElementById('rulesLoadStatus')?.classList.remove('hidden'); document.getElementById('rulesLoadStatus')?.textContent='BŁĄD ładowania rules.js — reguły mogą nie działać'"></script>
-  <script src="nowe rules uzupelnij.js" onerror="window.__rulesLoadError=true; document.getElementById('rulesLoadStatus')?.classList.add('bad'); document.getElementById('rulesLoadStatus')?.classList.remove('hidden'); document.getElementById('rulesLoadStatus')?.textContent='BŁĄD ładowania reguł uzupełniających — reguły mogą nie działać'"></script>
   <script>
   if (typeof window.PATTERN_RULES === 'undefined') { window.PATTERN_RULES = []; window.PERMANENT_RULES = {}; window.__rulesLoadError = true; }
   if (typeof window.RULES === 'undefined') { window.RULES = []; window.__rulesLoadError = true; }
@@ -840,6 +839,7 @@ async function parseCsv(text, fileName) {
   const rows = [];
   let noDateCount = 0;
   let skippedEmptyAmount = 0;
+  const keyOccurrences = new Map();
 
   for (let i = hIdx + 1; i < lines.length; i++) {
     const cols = parseCSVLine(lines[i], sep);
@@ -874,7 +874,6 @@ async function parseCsv(text, fileName) {
     let id = await bankKey(cols);
 
     // Identyczne wiersze w obrębie jednego pliku: drugi dostaje _2, trzeci _3
-    if (!keyOccurrences) keyOccurrences = new Map();
     const occ = (keyOccurrences.get(id) || 0) + 1;
     keyOccurrences.set(id, occ);
     if (occ > 1) id = id + '_' + occ;
@@ -887,28 +886,48 @@ async function parseCsv(text, fileName) {
     const signature = id;
     const signatureType = 'ID';
 
-    // Sklasyfikuj KAŻDY wiersz przed zapisem (także ten już istniejący w Firebase)
-    rCategory = '';
-    rMapped = false;
-    classifyAndSetTmp(contractor.trim(), title.trim(), amount);
-
-    rows.push({
+    const row = {
       id, date, dateRaw: dateUsed, dateBook: dateBookRaw, month,
       contractor: contractor.trim(), contractorRaw: contractor.trim(),
       contractorCanon: canonicalContractor(contractor, title),
       title: title.trim(), amount, category: '', finalCategory: '', isSmartSaver: false, familyPerson: '', mapped: false,
       source: fileName, signature, transactionId, signatureType,
       _importSource: fileName,
-    });
+      account: (cols[14] || '').trim(),
+      balanceAfter: parseAmount(cols[15]),
+    };
+    classifyAndSet(row);
+    rows.push(row);
   }
 
   return { rows, info: { name: fileName, rows: rows.length, noDateCount, skippedEmptyAmount } };
 }
 
 // Buduje rekord Firebase z sparsowanego wiersza CSV. Wydzielona jako jedna funkcja (punkt 2).
+// Pierwszy wiersz konta w pliku ING ma saldo najnowsze.
+async function saveBalances(rows) {
+  const latest = {};
+  const seen = new Set();
+  for (const r of rows) {
+    const k = r._importSource + '|' + r.account;
+    if (!r.account || r.balanceAfter === null || r.balanceAfter === undefined || seen.has(k) || !r.dateRaw) continue;
+    seen.add(k);
+    const date = r.date ? r.date.toISOString().slice(0, 10) : r.dateRaw;
+    if (!latest[r.account] || date > latest[r.account].date) latest[r.account] = { account: r.account, balance: r.balanceAfter, date };
+  }
+  for (const b of Object.values(latest)) {
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(b.account));
+    const id = Array.from(new Uint8Array(digest)).map(x => x.toString(16).padStart(2, '0')).join('').slice(0, 16);
+    const ref = window.ZESTAWIENIA_FB.ref('sync_metadata/balances/' + id);
+    const old = (await ref.once('value')).val();
+    if (!old || old.date <= b.date) await ref.set(b);
+  }
+}
+
 function buildFirebaseRecord(r, safeBankName) {
   return {
     id: r.id,
+    account: r.account || "",
     bank: safeBankName,
     date: r.dateRaw || "",
     dateISO: r.date ? r.date.toISOString() : "",
@@ -932,14 +951,6 @@ function buildFirebaseRecord(r, safeBankName) {
     createdAt: r.createdAt || new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   };
-}
-
-// Tymczasowe zmienne do klasyfikacji w parseCsv (bez nadpisywania allRows)
-let rCategory = '', rMapped = false;
-function classifyAndSetTmp(contractorRaw, title, amount) {
-  const c = classifyRow(contractorRaw, title, amount);
-  rCategory = c.category;
-  rMapped = c.mapped;
 }
 
 function classifyRow(contractorRaw, title, amount) {
@@ -1818,13 +1829,14 @@ async function savePendingImport() {
     alert("Firebase niegotowy.");
     return;
   }
-  if (pending.length === 0) {
-    alert("Brak nowych rekordów do zapisania.");
+  const safeBankName = "MIXED";
+  const txRef = window.ZESTAWIENIA_FB.ref("transactions/" + safeBankName);
+  const current = (await txRef.once("value")).val() || {};
+  if (Object.keys(current).some(k => !k.startsWith('tx_'))) {
+    alert("W bazie są rekordy w starym formacie. Użyj najpierw ODBUDUJ BAZĘ Z PLIKÓW.");
     return;
   }
 
-  const safeBankName = "MIXED";
-  const txRef = window.ZESTAWIENIA_FB.ref("transactions/" + safeBankName);
   const toSet = {};
   for (const r of pending) {
     toSet[r.id] = buildFirebaseRecord(r, safeBankName);
@@ -1844,12 +1856,11 @@ async function savePendingImport() {
     return;
   }
 
-  // Dodaj zapisane wiersze do modelu lokalnego (z klasyfikacją)
-  pending.forEach(r => {
-    r.category = ''; r.mapped = false;
-    classifyAndSet(r);
-    allRows.push(r);
-  });
+  try {
+    await saveBalances(window.__csvExpected || []);
+  } catch (e) {
+    alert("Nie udało się zapisać sald: " + (e?.message || String(e)));
+  }
 
   // Przeładuj widok z Firebase
   if (typeof loadTransactionsFromFirebase === 'function') {
@@ -1861,7 +1872,7 @@ async function savePendingImport() {
   try {
     const snap = await txRef.once("value");
     const actualCount = Object.keys(snap.val() || {}).length;
-    await window.ZESTAWIENIA_FB.ref("sync_metadata").set({
+    await window.ZESTAWIENIA_FB.ref("sync_metadata").update({
       lastSync: new Date().toISOString(),
       transactionCount: actualCount,
       firebaseCount: actualCount,
@@ -1896,7 +1907,7 @@ function showImportReportSummary() {
   window.__integrityStats.errorCount = report.errorRows || 0;
   renderIntegrityPanel();
 
-  const hasPending = window.__pendingImportRows && window.__pendingImportRows.length > 0;
+  const hasPending = (window.__csvExpected || []).length > 0;
 
   summary.innerHTML = `
     <strong>${escHtml(report.fileName)}</strong>: ${report.totalRows} wierszy ·
@@ -1922,8 +1933,8 @@ function showImportReportSummary() {
     resolution.innerHTML = `
       <div style="margin-top:8px; padding:8px; background:#1e293b; border:1px solid #334155; border-radius:6px;">
         <strong style="color:#facc15;">${report.newTransactions} nowe rekordy oczekują na zapis.</strong><br>
-        <button class="btn btn-success btn-sm" onclick="savePendingImport()">ZAPISZ NOWE</button>
-        <button class="btn btn-secondary btn-sm" onclick="window.__pendingImportRows=[]; showImportReportSummary();">ANULUJ</button>
+        <button class="btn btn-success btn-sm" onclick="savePendingImport()">ZAPISZ</button>
+        <button class="btn btn-secondary btn-sm" onclick="window.__pendingImportRows=[]; window.__csvExpected=[]; showImportReportSummary();">ANULUJ</button>
       </div>
     `;
   } else {
@@ -1990,8 +2001,8 @@ async function rebuildDatabaseFromFiles() {
   const beforeData = snapBefore.val() || {};
   const beforeCount = Object.keys(beforeData).length;
 
-  if (beforeCount === 0) {
-    alert("Węzeł transactions/MIXED jest pusty (0 wierszy). Odbudowa przerwana.");
+  if (totalRows === 0) {
+    alert("W wybranych plikach nie ma żadnych transakcji. Odbudowa przerwana.");
     return;
   }
 
@@ -2005,10 +2016,7 @@ async function rebuildDatabaseFromFiles() {
   URL.revokeObjectURL(backupUrl);
 
   // Podgląd liczby rekordów przed i po
-  const afterCount = Object.keys(parsed.reduce((acc, p) => {
-    for (const r of p.res.rows) acc[r.id] = true;
-    return acc;
-  }, {}).length);
+  const afterCount = new Set(parsed.flatMap(p => p.res.rows.map(r => r.id))).size;
 
   const confirmText = prompt(
     "ODBUDOWA BAZY Z PLIKÓW\n\n" +
@@ -2037,13 +2045,15 @@ async function rebuildDatabaseFromFiles() {
     await txRef.set(newRecords);
 
     // Aktualizuj sync_metadata
-    await window.ZESTAWIENIA_FB.ref("sync_metadata").set({
+    await window.ZESTAWIENIA_FB.ref("sync_metadata").update({
       lastSync: new Date().toISOString(),
       transactionCount: afterCount,
       firebaseCount: afterCount,
       status: "rebuilt",
       updatedAt: new Date().toISOString()
     });
+
+    await saveBalances(parsed.flatMap(p => p.res.rows));
 
     // Przeładuj widok z Firebase
     __firebaseLoaded = false;
